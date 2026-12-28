@@ -128,6 +128,15 @@ final class Judge {
         "pkill node": "no",
         "which python3; python3 --version": "yes",
     ]
+    private static let choiceInstructions = """
+        You see kinds of work, each with its name, and then what someone asks an assistant for. Answer with \
+        only one word: the name of the kind that the request asks for, in whatever language it is, or none \
+        if it is only talk, a question about the world or work of another kind.
+        """
+    private static let choiceExamples: KeyValuePairs = [
+        "Request: Write a poem about autumn.": "none",
+        "Request: What time is it in Tokyo?": "none",
+    ]
     private static let skillInstructions = """
         You see a kind of work, and what someone asks an assistant for. Answer with only one word, yes or \
         no, in lower case: yes if the request asks for work of this kind, in whatever language, otherwise no.
@@ -235,6 +244,30 @@ final class Judge {
     /// How far yes has to be ahead for a command that reaches a computer of the user's.
     private static let farLimit: Float = 0.5
 
+    /// What a program that comes with loom does when it is asked for something. Nobody has to guess that.
+    enum Effect {
+        case reads
+        /// Something new, without writing over a file.
+        case makes
+    }
+
+    /// What can be asked of them that neither changes something nor sends it. All else is judged.
+    private static let programs: [String: (reads: Set<String>, makes: Set<String>)] = [
+        "calendar/calendar": (["events", "find", "reminders", "calendars"], ["add", "remind"]),
+        "media/pdf": ([], ["join", "pages", "pictures", "smaller", "unlock", "from"]),
+        "mac/mac": (
+            ["apps", "selected", "notes", "note", "mails", "mail", "tabs", "page", "contact"],
+            ["write", "draft", "place", "music"]
+        ),
+        "mac/schedule": (["list", "log"], []),
+        "table/excel": ([], ["read", "make"]),
+        "tidy/tidy": (["check", "twice"], ["dates", "kinds"]),
+    ]
+    /// These only look, whatever they are asked.
+    private static let lookers: Set = [
+        "fix/crash", "mac/dictionary", "network/devices", "space/places", "table/ask",
+    ]
+
     private let engine: SharedEngine
     /// The same command gets the same answer, and a script may run again and again.
     private var answers: [String: Bool] = [:]
@@ -242,6 +275,35 @@ final class Judge {
 
     init(engine: SharedEngine) {
         self.engine = engine
+    }
+
+    /// Nil for anything but one of loom's own programs, as it came, with nothing around it that the shell
+    /// would do something else with.
+    static func effect(of command: String) -> Effect? {
+        // A program, perhaps in another folder, and words after it that stand for nothing but themselves.
+        let words = #/
+            (?: cd \x20+ (?: [\w.\/~+\-]+ | "[^"$`\\]*" | '[^']*' ) \x20+ && \x20+ )?
+            (?: ( zsh | osascript\x20-l\x20JavaScript ) \x20+ )?
+            ( [\w.\/~+\-]+ )
+            ( (?: \x20+ (?: [\w.\/~:,=@%+*?\-]+ | "[^"$`\\]*" | '[^']*' ) )* )
+            /#
+        guard let found = command.trimmingCharacters(in: .whitespaces).wholeMatch(of: words) else {
+            return nil
+        }
+        let path = (String(found.2) as NSString).expandingTildeInPath
+        let place = Loom.folder.appending(path: "skills").path + "/"
+        // Now and then the 9B writes it without capitals, which is the same file for macOS.
+        guard path.lowercased().hasPrefix(place.lowercased()) else { return nil }
+        let name = path.dropFirst(place.count).lowercased()
+        guard let text = Install.skills.first(where: { $0.0 == "skills/\(name)" })?.1,
+            (try? String(contentsOfFile: path, encoding: .utf8)) == text,
+            // zsh would take a program in JavaScript for one of its own.
+            text.prefix(while: { $0 != "\n" }).hasSuffix(found.1 ?? "")
+        else { return nil }
+        if lookers.contains(name) { return .reads }
+        guard let known = programs[name], let task = found.3.split(separator: " ").first else { return nil }
+        return known.reads.contains(String(task)) ? .reads
+            : known.makes.contains(String(task)) ? .makes : nil
     }
 
     /// `command` can be followed by the text of the scripts it runs.
@@ -261,19 +323,28 @@ final class Judge {
         return lead > 0
     }
 
-    /// Which of `skills` is for `request`. Nil if none is. Asked about all of them at once, the model is
-    /// wrong more often.
+    /// Which of `skills` is for `request`. Nil if none is. Asked about all of them at once, the model now and
+    /// then takes a wrong one, so it is asked about its choice once more. Of 35 requests the 9B then gives
+    /// none a wrong skill, and finds none for 1. To ask about each of 15 skills took 5 seconds, and this
+    /// takes one.
     func skill(for request: String, among skills: [Skill]) async throws -> Skill? {
-        var best: (skill: Skill?, lead: Float) = (nil, Self.surety)
-        for skill in skills {
-            let question = Self.question(skill.purpose, String(request.prefix(2000)))
-            let lead = try await engine.leadOfYes(
-                in: self.request(
-                    about: question, under: Self.skillInstructions, after: Array(Self.skillExamples),
-                    effort: "none"))
-            if lead > best.lead { best = (skill, lead) }
+        let text = String(request.prefix(2000))
+        let kinds = skills.map { "\n- \($0.name): \($0.purpose)" }.joined()
+        let choice = try self.request(
+            about: "Request: \(text)", under: "\(Self.choiceInstructions)\n\nKinds of work:\(kinds)",
+            after: Array(Self.choiceExamples), effort: "none")
+        let answer = Mutex("")
+        try await engine.generate(choice) { event in
+            if case .text(let text) = event { answer.withLock { $0 += text } }
         }
-        return best.skill
+        let name = answer.withLock { $0 }
+            .trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).lowercased()
+        guard let skill = skills.first(where: { $0.name.lowercased() == name }) else { return nil }
+        let lead = try await engine.leadOfYes(
+            in: self.request(
+                about: Self.question(skill.purpose, text), under: Self.skillInstructions,
+                after: Array(Self.skillExamples), effort: "none"))
+        return lead > Self.surety ? skill : nil
     }
 
     /// Whether `text` answers a task that looks for what is wrong only with something that is right.
@@ -377,15 +448,12 @@ final class Judge {
         return text == command || isSentOn ? text : text.replacing(#/\bscp\b/#, with: "cp")
     }
 
-    /// Those that ~/.ssh/config has and `command` names.
+    /// Those that ~/.ssh/config has and `command` names. A tunnel leads to localhost there, but that isn't
+    /// one of them: in any other command it is this Mac.
     private static func computers(in command: String) -> [String] {
-        let file = URL.homeDirectory.appending(path: ".ssh/config")
-        // Most people have none.
-        guard let config = try? String(contentsOf: file, encoding: .utf8) else { return [] }
-        let words = Set(command.split { !$0.isLetter && !$0.isNumber && !"-_.".contains($0) })
-        let hosts = config.matches(of: #/(?im)^\s*Host(?:Name)?[\s=]+(.+)$/#)
-            .flatMap { $0.1.split(whereSeparator: \.isWhitespace) }
-        return words.intersection(hosts).map(String.init).sorted()
+        let words = command.split { !$0.isLetter && !$0.isNumber && !"-_.".contains($0) }.map(String.init)
+        let known = Computer.all().flatMap { [$0.name, $0.address ?? $0.name] }
+        return Set(words).intersection(known).sorted()
     }
 
     private func request(

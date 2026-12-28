@@ -14,7 +14,7 @@ your own tools to it.
 ```
 
 - **An agent in the terminal.** It reads and writes files, runs commands, looks at pictures and searches the web.
-  Before something that looks dangerous, such as deleting or sending, it asks you.
+  Before something that looks dangerous, such as deleting or sending, it says what it is about to do and asks you.
 - **A server for other programs.** It takes chat completions as OpenAI's does, with streaming, tools and pictures.
 - **One model for all windows.** Open as many as you like: the model is in memory only once.
 - **Private.** The model runs on your Mac. Only what the agent does on the web or on other computers goes out.
@@ -50,6 +50,7 @@ loom ~/Documents                    # the same, from anywhere
 loom agent -p "Sum up report.pdf"   # one request, for scripts
 loom serve                          # for other programs, at http://127.0.0.1:5666/v1
 loom update                         # get the latest one
+loom reskill                        # put back the skills that come with it
 loom                                # shows all commands and options
 ```
 

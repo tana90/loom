@@ -32,6 +32,7 @@ main() {
     mv "$new/loom" "$new/LICENSES.txt" "$bin/"
     if [ -n "$update" ]; then
         echo "Updated to $("$bin/loom" --version). Close the ones that are open and start them again."
+        echo "Your skills stay as they are. To get those that come with this version, type: loom reskill"
         return
     fi
 

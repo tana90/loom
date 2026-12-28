@@ -137,6 +137,8 @@ loom agent</pre>
           replacing, installing or sending, and before it saves a file outside the folder. In manual it asks
           before every file and command that changes something. Reading never needs a yes, and neither does what it
           writes in its own scratchpad.</p>
+        <p>Before such a command it tells you in your language what that does and what it changes. These are the
+          model's own words, so if in doubt, look at the command above them.</p>
         <p>At a question, enter is yes and n is no. Or write what it should do instead.</p>
         <p>When only you can decide, it lets you choose. Take an answer with ↑ ↓ or its letter, then enter, or
           write one of your own.</p>
@@ -212,9 +214,19 @@ loom agent</pre>
 
       <section id="skills">
         <h2>Skills</h2>
-        <p>A skill tells loom how you want a certain kind of work done. There are five from the start: review and
-          document for code, research on the web, measure for pictures, and routes for public transport. This would
-          be one of your own, in <code>~/loom/skills/minutes/SKILL.md</code>:</p>
+        <p>A skill tells loom how you want a certain kind of work done. These are there from the start:</p>
+        <dl class="pairs">
+          <div><dt>For code</dt><dd>review, fix, replace (the same change in many files) and document</dd></div>
+          <div><dt>For its apps</dt><dd>mac (Notes, Mail, Safari, Music, windows, settings, scripts of its own, and
+            what runs by itself every day) and calendar, with the reminders. The first time macOS asks whether
+            Terminal may use them.</dd></div>
+          <div><dt>For this Mac</dt><dd>space (what fills the disk), copy (to another disk or computer), network
+            (what is in yours, and why something can't be reached)</dd></div>
+          <div><dt>For files</dt><dd>table (Excel and CSV), media (pictures, PDFs, documents, sound, films),
+            tidy (sorting and renaming many, with a way back) and measure</dd></div>
+          <div><dt>On the web</dt><dd>research, and routes for public transport</dd></div>
+        </dl>
+        <p>This would be one of your own, in <code>~/loom/skills/minutes/SKILL.md</code>:</p>
 <pre>---
 name: minutes
 description: Writing the minutes of a meeting from notes.
@@ -224,6 +236,9 @@ description: Writing the minutes of a meeting from notes.
 3. Leave out who said what.</pre>
         <p>loom chooses a skill by its description, so say there what work it is for. You can also ask for one:
           “Make a skill for the minutes of our meetings.” It counts from the next start.</p>
+        <p>Have you changed or deleted one that came with loom, and want it back? This puts all of them back as
+          they came. What you had in their place goes to the Trash, and your own skills stay:</p>
+<pre>loom reskill</pre>
       </section>
 
       <section id="serve">
@@ -295,6 +310,8 @@ loom agent /Volumes/Disk/Qwen3.5-9B-MLX-4bit</pre>
         <h2>Update and remove</h2>
         <p>Your settings, conversations and models stay.</p>
 <pre>loom update</pre>
+        <p>Your skills stay too, so the ones that come with loom don't change with it. To get the new ones, type
+          <code>loom reskill</code> after that. See <a href="#skills">Skills</a>.</p>
         <p><code>loom --version</code> shows which one you have, and the end of this page which one is the latest.
           A loom from before 1.1 doesn't know these two yet. The command that installed it updates it too:</p>
 <pre>curl -fsSL @ADDRESS@/install.sh | sh</pre>

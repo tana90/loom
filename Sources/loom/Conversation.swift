@@ -139,6 +139,12 @@ final class Conversation {
         size += Self.size(of: message)
     }
 
+    /// Forgets the last reply. The model doesn't have to read anything again for that, as the engine keeps
+    /// what it knew at the end of the request.
+    func takeBackReply() {
+        size -= Self.size(of: messages.removeLast())
+    }
+
     /// Adds what the user writes in the middle of the work. After a message of the user, the model would have
     /// to read all it did for the request again, so for the model it comes from a tool.
     func add(aside text: String) {
@@ -467,8 +473,10 @@ final class Conversation {
         let answer = try await ask(question, status: "checking that all is done")
         // Were they taken back, the model would have to read a part of the conversation again.
         [question, answer].forEach(add)
+        // Now and then the model goes on after done and tells what it did.
+        let isDone = answer.content.firstMatch(of: #/^\W*done\s*(?:[.!\n]|$)/#.ignoresCase()) != nil
         // Fewer words name nothing that is left, in any language.
-        guard answer.content.words.count > 3 else { return nil }
+        guard !isDone, answer.content.words.count > 3 else { return nil }
         add(Message(role: "tool", content: "Then do that now.", isFromLoom: true))
         return answer.content
     }
@@ -476,6 +484,22 @@ final class Conversation {
     /// What the model says to something in between, which leaves the conversation as it is.
     func answer(to question: String) async throws -> String {
         try await ask(Message(role: "tool", content: question), status: "answering").content
+    }
+
+    /// What the model says about the command that it has just called for, to the user who has to allow it.
+    /// These are its own words, so the command itself has to be shown as well.
+    func explanation() async throws -> String {
+        let question = """
+            [This has not run yet, because the user has to allow it first. Ask them for that now, in their \
+            language and in one to three short sentences of everyday words, such as: I have written a script \
+            that adds up the hours in your time sheets. It writes them into hours.csv. May I run it? Say \
+            what it does and what it changes, and nothing about whether that can be taken back, as you are \
+            often wrong about that. They see the command already, so write no code.]
+            """
+        return try await ask(Message(role: "tool", content: question), status: "explaining") {
+            // They are waiting, and the model knows what it has just written.
+            $0.reasoningBudget = 100
+        }.content
     }
 
     /// Asks the model something, and leaves the conversation as it is.

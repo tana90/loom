@@ -239,6 +239,8 @@ final class Tools {
     var refusedLookUps: Int { lookUps.refused }
     /// Has a helper do a part of the work, and returns the answer.
     var help: ((Errand) async throws -> String)?
+    /// What the model says about the command at hand. Nil when nothing came of it.
+    var explain: (() async throws -> String?)?
     /// How far a for_each is that isn't over. Empty when there is none.
     private(set) var progress = ""
     /// What its helpers have answered so far.
@@ -433,18 +435,29 @@ final class Tools {
             (path, pattern) = (String(pattern[...end]), String(pattern[end...]))
         }
         let place = Search(root: url(for: path))
-        let files = try await Terminal.showing { "searching" } during: {
-            try await place.files(like: pattern)
+        let paths = try await Terminal.showing { "searching" } during: {
+            try await place.paths(like: pattern)
         }
-        return results(files.map { name(of: place.root.appending(path: $0)) }, "files")
+        let names = paths.map { path in
+            name(of: place.root.appending(path: path)) + (path.hasSuffix("/") ? "/" : "")
+        }
+        return results(
+            names, "files and folders",
+            orElse: "Nothing found in \(name(of: place.root)). What is hidden or in .gitignore was left out. "
+                + "mdfind -name searches the whole Mac.")
     }
 
     private func find(_ search: TextSearch) async throws -> String {
         let place = Search(root: url(for: search.path ?? "."))
         let area = [search.path, search.include].compactMap(\.self).joined(separator: ", ")
         Terminal.step("Search for", search.pattern + (area.isEmpty ? "" : " in \(area)"))
-        let matches = try await Terminal.showing { "searching" } during: {
-            try await place.lines(with: search.pattern, include: search.include)
+        var note = ""
+        let matches: [Search.Match] = try await Terminal.showing { "searching" } during: {
+            let exact = try await place.lines(with: search.pattern, include: search.include)
+            if !exact.isEmpty { return exact }
+            note = "[Only with other capitals:]\n"
+            return try await place.lines(
+                with: search.pattern, include: search.include, ignoringCase: true)
         }
         var file: String?
         let lines = matches.map { match in
@@ -454,11 +467,18 @@ final class Tools {
             let line = "  Line \(match.line): \(match.text)"
             return isNew ? "\(name(of: place)):\n\(line)" : line
         }
-        return results(lines, "lines")
+        // Told only that nothing was found, the model says that there is none.
+        let limits =
+            place.root.isFolder
+            ? " Only plain text was searched, in files of up to \(Search.sizeLimit / 1_000_000) MB, and "
+                + "nothing that is hidden or in .gitignore. PDFs, Word documents and pictures need read_file."
+            : ""
+        let found = results(lines, "lines", orElse: "Nothing found in \(name(of: place.root)).\(limits)")
+        return lines.isEmpty ? found : note + found
     }
 
-    /// The first ones, as many as the model gets at once.
-    private func results(_ lines: [String], _ kind: String) -> String {
+    /// The first ones, as many as the model gets at once, or `nothing` if there are none.
+    private func results(_ lines: [String], _ kind: String, orElse nothing: String) -> String {
         hasSeenFiles = true
         var room = partSize
         let shown = lines.prefix(Self.mostResults).prefix { line in
@@ -466,7 +486,7 @@ final class Tools {
             return room > 0
         }
         Terminal.result("\(lines.count) \(kind)")
-        if lines.isEmpty { return "Nothing found." }
+        if lines.isEmpty { return nothing }
         let all = shown.joined(separator: "\n")
         if shown.count == lines.count { return all }
         return "The first \(shown.count) of \(lines.count) \(kind), so better narrow the search:\n\(all)"
@@ -737,6 +757,7 @@ final class Tools {
     private func check(_ command: String) async throws {
         if let question = try await question(about: command) {
             guard Terminal.isInteractive else { throw NobodyToAsk() }
+            if let text = try await explain?(), !text.isEmpty { Terminal.result(text, []) }
             try await approve(question)
         }
         hasSeenFiles = true
@@ -744,6 +765,7 @@ final class Tools {
 
     /// What the user has to decide about `command`. Nil when it can just run.
     private func question(about command: String) async throws -> String? {
+        if let effect = Judge.effect(of: command), effect == .reads || !Terminal.isManual { return nil }
         let scripts = scripts(in: command)
         // The user has decided long before the model has read more than this.
         guard scripts.count <= partSize else { return "This runs more than can be checked. Run it?" }

@@ -39,7 +39,8 @@ extension Tools {
             "run_shell_command",
             "Run a command in zsh on this Mac and return its output. Rather use the other tools to read, "
                 + "find, write and change files. Each command starts in the current folder and gets no "
-                + "input. The programs are the BSD ones, so there is no grep -P. Of a long output you get "
+                + "input. The programs are the BSD ones, so there is no grep -P. The user's own functions "
+                + "and aliases aren't there, but what they do stands in ~/.zshrc. Of a long output you get "
                 + "both ends, and the path of a file with all of it. Something that has to keep running "
                 + "gets a & at its end.",
             required: ["command": .string("The command")],
@@ -111,13 +112,15 @@ extension Tools {
 
     private static let search = [
         tool(
-            "glob", "Find files by their names. Leaves out what is hidden or in .gitignore.",
+            "glob",
+            "Find files and folders by their names, whatever their capitals and accents. Leaves out what is "
+                + "hidden or in .gitignore.",
             required: ["pattern": .string("Such as **/*.swift or src/**/*.{ts,tsx}")],
             optional: ["path": .string("The folder to look in, by default the current one")]),
         tool(
             "grep",
-            "Search the contents of files. Returns the files with the lines that match and their numbers. "
-                + "Leaves out what is hidden or in .gitignore.",
+            "Search the contents of text files. Returns the files with the lines that match and their "
+                + "numbers. Leaves out what is hidden or in .gitignore, and PDFs and Word documents.",
             required: ["pattern": .string("A regular expression, or plain text")],
             optional: [
                 "path": .string("The file or folder to search, by default the current one"),
@@ -141,8 +144,9 @@ extension Tools {
     private static let web = [
         tool(
             "web_search",
-            "Search the web. Returns titles, addresses and short excerpts, and from the first pages the text "
-                + "that fits the query best. Use plain words: with quotes it finds only pages that have "
+            "Search the web, which knows nothing of the user's own computers, network, files and projects. "
+                + "Returns titles, addresses and short excerpts, and from the first pages the text that fits "
+                + "the query best. Use plain words: with quotes it finds only pages that have "
                 + "exactly those. Pages seldom have the exact answer, so put it together from what they "
                 + "have. For one request you get \(LookUps.quickLimit) searches and pages together, so "
                 + "choose them well.",

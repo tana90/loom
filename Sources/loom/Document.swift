@@ -32,7 +32,7 @@ enum Document {
         if pictures.contains(kind) {
             // Given the file itself, Vision reports a missing one as a broken picture.
             let text = text(from: try await request.perform(on: Data(contentsOf: file)))
-            return (text.isEmpty ? "[a picture without any text; what it shows can't be read]" : text, nil)
+            return (text.isEmpty ? "[a picture without any text, and read_file sees only text]" : text, nil)
         }
         if formatted.contains(kind) {
             return (try NSAttributedString(url: file, options: [:], documentAttributes: nil).string, nil)
@@ -85,6 +85,8 @@ enum Document {
     }
 
     static func text(of document: PDFDocument) async throws -> String {
+        // All of its pages would seem to be empty.
+        if document.isLocked { throw CommandError("the PDF can't be read without its password") }
         var pages: [String] = []
         for page in (0..<document.pageCount).compactMap(document.page) {
             var text = page.string ?? ""

@@ -76,7 +76,7 @@ final class Window {
         didSet {
             // A control character would end the name early, and the terminal obey what follows.
             let name = String(title.unicodeScalars.filter { $0.properties.generalCategory != .control })
-            FileHandle.standardOutput.write(Data("\u{1B}]0;\(name)\u{07}".utf8))
+            Self.send("\u{1B}]0;\(name)\u{07}")
         }
     }
     /// Whether the user wants to be asked before everything that changes something.
@@ -161,7 +161,7 @@ final class Window {
         settings.c_lflag &= ~tcflag_t(ECHO | ICANON | IEXTEN | ISIG)
         settings.c_iflag &= ~tcflag_t(IXON | ICRNL)
         tcsetattr(STDIN_FILENO, TCSANOW, &settings)
-        FileHandle.standardOutput.write(Data(Self.entering.utf8))
+        Self.send(Self.entering)
         // Should loom crash or be stopped from outside, the terminal has to stay usable.
         for number in [SIGABRT, SIGBUS, SIGILL, SIGSEGV, SIGTERM, SIGTRAP] {
             signal(number) { number in
@@ -199,7 +199,13 @@ final class Window {
         Self.restoreTerminal()
         guard !history.isEmpty else { return }
         let text = rows.map { $0.cells.escaped + "\n" }.joined()
-        FileHandle.standardOutput.write(Data(text.utf8))
+        Self.send(text)
+    }
+
+    /// A closed terminal takes nothing any more, sometimes before its signal has come. Then nobody is there
+    /// to read it, and `write(_:)` would crash loom, which still has something to save.
+    private static func send(_ text: String) {
+        try? FileHandle.standardOutput.write(contentsOf: Data(text.utf8))
     }
 
     private nonisolated static func restoreTerminal() {
@@ -758,7 +764,7 @@ final class Window {
         let place = "\u{1B}[\(viewHeight + cursor.row + 1);\(cursor.column + 1)H"
         guard !changes.isEmpty || place != shown.cursor else { return }
         shown = (screen, place)
-        FileHandle.standardOutput.write(Data("\u{1B}[?25l\(changes)\(place)\u{1B}[?25h".utf8))
+        Self.send("\u{1B}[?25l\(changes)\(place)\u{1B}[?25h")
     }
 
     /// What stands below the conversation, and where in it the cursor is.

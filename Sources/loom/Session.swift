@@ -50,10 +50,14 @@ struct Session: Codable {
     /// What was said in the conversation that `file` keeps. Nil for any other file.
     @MainActor
     static func text(in file: URL) throws -> String? {
-        guard file.pathExtension == "json",
-            file.deletingLastPathComponent().standardizedFileURL.path == place.standardizedFileURL.path
-        else { return nil }
+        guard isOne(file) else { return nil }
         return try load(file.deletingPathExtension().lastPathComponent).text
+    }
+
+    /// Whether `file` keeps a conversation.
+    static func isOne(_ file: URL) -> Bool {
+        file.pathExtension == "json"
+            && file.deletingLastPathComponent().standardizedFileURL.path == place.standardizedFileURL.path
     }
 
     /// For reading, without what the tools returned.

@@ -41,7 +41,7 @@ enum Loom {
         """
 
     /// Raised by hand for each release.
-    static let version = "1.2.1"
+    static let version = "1.3.0"
 
     /// A file in there that is the user's to change. A missing one gets `text`, to be found there.
     static func text(of name: String, orNew text: String) throws -> String {
@@ -93,6 +93,7 @@ enum Loom {
         switch command {
         case "list": print(try Models.list())
         case "pull": try await Pull(arguments: arguments).run()
+        case "reskill": try Install.reskill(arguments)
         case "serve":
             let (options, engine) = try await join(arguments)
             try await Server(options: options, engine: engine).run()
