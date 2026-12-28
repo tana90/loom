@@ -24,6 +24,18 @@ enum Install {
         if try Models.names().isEmpty { print(try Models.list()) }
     }
 
+    /// `loom update`: goes on as the website's script, which puts the latest loom in ~/loom/bin.
+    static func update(_ arguments: ArraySlice<String>) throws {
+        guard arguments.isEmpty else { throw UsageError(message: "update needs nothing else") }
+        // Piped into sh, a download that fails would look like an update that worked.
+        let command = """
+            script=$(curl -fsSL https://mockapp.studio/loom/install.sh) && exec /bin/sh -c "$script"
+            """
+        let words = ["/bin/sh", "-c", command].map { strdup($0) } + [nil]
+        execv("/bin/sh", words)
+        throw CommandError("can't run /bin/sh: \(String(cString: strerror(errno)))")
+    }
+
     /// What AGENTS.md says until the user changes it.
     static let character = """
         Your name is loom. You are the user's own assistant and an experienced programmer.

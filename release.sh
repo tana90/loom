@@ -22,10 +22,12 @@ codesign --force --sign - "$new/loom"
     sort | while read -r file; do printf '\n===== %s\n\n' "${file#./}"; cat "$file"; done) >"$new/LICENSES.txt"
 COPYFILE_DISABLE=1 tar czf dist/loom.tar.gz --no-xattrs -C "$new" loom LICENSES.txt
 
+version=$("$new/loom" --version)
 sum=$(shasum -a 256 dist/loom.tar.gz | cut -d ' ' -f 1)
 size=$(($(stat -f %z dist/loom.tar.gz) / 1000000))
 find dist -type f \( -name '*.html' -o -name '*.sh' \) -exec sed -i '' \
     -e "s#@ADDRESS@#${address%/}#g" -e "s#@SUM@#$sum#g" -e "s#@SIZE@#$size#g" \
+    -e "s#@VERSION@#$version#g" \
     -e "s#@DATE@#$(LC_ALL=C date '+%-d %B %Y')#g" {} +
 # Browsers show a text, but save a script.
 cp dist/install.sh dist/install.txt

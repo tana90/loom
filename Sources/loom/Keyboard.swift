@@ -4,6 +4,8 @@ import Foundation
 enum Key: Equatable {
     /// Typed or pasted.
     case text(String)
+    /// Without any text, as when a picture is in the clipboard.
+    case paste
     case enter, newLine, tab, backTab, escape, interrupt, leave, now
     case left, right, up, down, wordLeft, wordRight, lineStart, lineEnd, pageUp, pageDown
     case backspace, delete, deleteWord, deleteToStart, deleteToEnd
@@ -46,6 +48,7 @@ struct Keyboard {
         case 0x10: return .up
         case 0x13: return .now
         case 0x15: return .deleteToStart
+        case 0x16: return .paste
         case 0x17: return .deleteWord
         case 0x1B: return keyAfterEscape()
         case 0x00..<0x20: return nil
@@ -91,7 +94,9 @@ struct Keyboard {
             case ("~", "3"): return .delete
             case ("~", "5"): return .pageUp
             case ("~", "6"): return .pageDown
-            case ("~", "200"): return .text(paste())
+            case ("~", "200"):
+                let text = paste()
+                return text.isEmpty ? .paste : .text(text)
             case ("M", _): return mouse(numbers, isDown: true)
             case ("m", _): return mouse(numbers, isDown: false)
             default: return nil

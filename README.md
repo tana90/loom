@@ -44,6 +44,7 @@ cd ~/Documents
 loom agent                          # talk to it, and let it work in this folder
 loom agent -p "Sum up report.pdf"   # one request, for scripts
 loom serve                          # for other programs, at http://127.0.0.1:5666/v1
+loom update                         # get the latest one
 loom                                # shows all commands and options
 ```
 

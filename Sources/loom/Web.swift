@@ -129,7 +129,7 @@ struct Web: Sendable {
         _ address: URL, with session: URLSession
     ) async throws -> (data: Data, type: String?, encoding: String?) {
         var request = URLRequest(url: address)
-        request.setValue("Mozilla/5.0 (compatible; loom/1.0)", forHTTPHeaderField: "User-Agent")
+        request.setValue("Mozilla/5.0 (compatible; loom/\(Loom.version))", forHTTPHeaderField: "User-Agent")
         let (bytes, response) = try await session.bytes(for: request)
         guard let response = response as? HTTPURLResponse else {
             throw CommandError("the address must begin with http:// or https://")

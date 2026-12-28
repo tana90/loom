@@ -1,8 +1,8 @@
 import Foundation
 import Synchronization
 
-/// Has the model itself tell which commands are dangerous and which skill a request needs. It is asked
-/// apart from the conversation, so that nothing said or read there can talk it into an answer.
+/// Has the model itself tell which commands are dangerous, which skill a request needs and the like. It is
+/// asked apart from the conversation, so that nothing said or read there can talk it into an answer.
 @MainActor
 final class Judge {
     private struct Request: Encodable {
@@ -207,6 +207,18 @@ final class Judge {
         "Read it all and explain how it works, for a new colleague.": "no",
         "Add a test for each function.": "yes",
     ]
+    private static let subjectInstructions = """
+        You see how somebody begins a conversation with an assistant. Answer with only a title that says \
+        what it is about: one to three words, in the language of the message, without quotes.
+        """
+    private static let subjectExamples: KeyValuePairs = [
+        "Fa un code review la toata aplicatia din folderul asta. Nu modifica nimic.": "Code review",
+        "What is in here? Does it build?": "Folder and build",
+        "cat costa acum un macbook air": "Pret MacBook Air",
+        "Kannst du meine Fotos vom Urlaub nach Datum sortieren?": "Urlaubsfotos",
+        "Resume el documento informe.pdf en cinco puntos.": "Resumen del informe",
+        "hi, how are you?": "Small talk",
+    ]
     /// How far yes has to be ahead. Of 250 lines that helpers wrote about code there were 7 that only said
     /// that something is fine. The 35B then drops all of them and the 9B 4, and neither any other that held.
     private static let emptyLimit: Float = 0.7
@@ -284,6 +296,25 @@ final class Judge {
         try await lead(
             on: String(task.prefix(2000)), under: Self.deedInstructions, after: Array(Self.deedExamples))
             > Self.deedLimit
+    }
+
+    /// What a conversation that begins with `message` is about, in at most `limit` characters.
+    func subject(of message: String, limit: Int) async throws -> String? {
+        let answer = Mutex("")
+        let request = try request(
+            about: String(message.prefix(1000)), under: Self.subjectInstructions,
+            after: Array(Self.subjectExamples), effort: "none")
+        try await engine.generate(request) { event in
+            if case .text(let text) = event { answer.withLock { $0 += text } }
+        }
+        let line = answer.withLock { $0 }.split(whereSeparator: \.isNewline).first ?? ""
+        var subject = ""
+        for word in line.split(separator: " ") {
+            let longer = subject.isEmpty ? String(word) : "\(subject) \(word)"
+            guard longer.count <= limit else { break }
+            subject = longer
+        }
+        return subject.isEmpty ? nil : subject
     }
 
     private static func line(_ text: String, of task: String) -> String {

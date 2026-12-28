@@ -11,7 +11,7 @@ The whole program is one Swift executable target (`Package.swift`, swift-tools-v
 
 `build.sh` compiles MLX's Metal kernels into `.build/mlx.metallib` and passes its path to `Package.swift` in `LOOM_KERNELS`: the `-sectcreate __TEXT __metallib` linker flag there embeds the compiled kernel library inside the executable, so `bin/loom` is one file that needs nothing beside it. In Xcode, without that variable, MLX loads its kernels from its own resource bundle instead.
 
-`release.sh` rebuilds in a nameless folder (`/private/tmp/loom`, so the binary shows no builder's name), strips and ad-hoc codesigns the binary, collects the licenses of every dependency into `LICENSES.txt`, and assembles `dist/` — the website pages, `install.sh`, and `loom.tar.gz`. `publish.sh` runs it, rsyncs `dist/` to the website's server, compares the published files byte for byte and installs loom from there once. The website in `site/` is a plain HTML page with a `curl … | sh` install command; `@ADDRESS@`, `@SUM@`, `@SIZE@` and `@DATE@` placeholders are substituted at release time.
+`release.sh` rebuilds in a nameless folder (`/private/tmp/loom`, so the binary shows no builder's name), strips and ad-hoc codesigns the binary, collects the licenses of every dependency into `LICENSES.txt`, and assembles `dist/` — the website pages, `install.sh`, and `loom.tar.gz`. `publish.sh` runs it, rsyncs `dist/` to the website's server, compares the published files byte for byte and installs loom from there once. The website in `site/` is a plain HTML page with a `curl … | sh` install command; `@ADDRESS@`, `@SUM@`, `@SIZE@`, `@VERSION@` and `@DATE@` placeholders are substituted at release time.
 
 ## What a request does, from beginning to end
 
@@ -45,7 +45,7 @@ Everything lives under `~/loom`:
 - `sessions/` — conversations, one JSON file per session, named by when it began and what it is about, with the folder, the messages, the summaries, the size in tokens and the title, all keys in snake case (`Session.swift`); deleting moves to the Trash.
 - `cache/conversations/<model name>/` — MLX `.safetensors` prompt-cache files with a `version` stamp and an `outline` of reusable prefixes, so a long prompt need not be read again (`SavedPrompts.swift`, `PromptCache.swift`).
 - `cache/background/<group>.log` — output of background commands, by their process group (`Shell.swift`).
-- `cache/output/<time>.txt` — the whole output of a command that wrote more than the model gets, up to 10 MB of each. After a week they are deleted, when the next one is written (`Shell.swift`).
+- `cache/output/<time>.txt` — the whole output of a command that wrote more than the model gets, up to 10 MB of each. After a week they are deleted, when the next one is written (`Shell.swift`). Pictures pasted into the window are here too, as `<time>.png` or `.tiff`.
 - `cache/engine.sock`, `cache/engine.log` — where looms find the engine's process, and what that wrote last, which tells why it ended if it does so unexpectedly (`EngineHost.swift`).
 - `cache/mlx.metallib` — the Metal kernel library written out of the running executable before MLX touches the GPU (`Kernels.swift`).
 - `answers/` — helper answers: one `.txt` per call of `for_each`, and one `.jsonl` per task with a line `{"part": "<ids of the pieces>", "lines": ["…"]}` for each part, so nothing is done twice (`Worklist.swift`).
@@ -66,7 +66,7 @@ Each section describes a file under `Sources/loom/`. Long ones were read in two 
 
 ### Loom.swift
 
-The program's entry point and terminal plumbing. `Loom` is an `@main enum` that keeps every file it writes under `~/loom` (`folder`), and `main()` dispatches on the first argument to `agent`, `install`, `list`, `pull` or `serve`. Without one it shows the help. `engine` is only for loom itself: it is the process that has the model (`EngineHost`). `join(_:isForAgent:)` makes the options and the `SharedEngine` for an agent or a server. `text(of:orNew:)` creates a file in the folder with default text if it is missing, then returns its contents.
+The program's entry point and terminal plumbing. `Loom` is an `@main enum` that keeps every file it writes under `~/loom` (`folder`), and `main()` dispatches on the first argument to `agent`, `install`, `list`, `pull`, `serve` or `update`. Without one it shows the help, and `--version` shows `version`, which is raised by hand for each release. `engine` is only for loom itself: it is the process that has the model (`EngineHost`). `join(_:isForAgent:)` makes the options and the `SharedEngine` for an agent or a server. `text(of:orNew:)` creates a file in the folder with default text if it is missing, then returns its contents.
 
 - Output goes to standard error only, through `log`, `showPanel` and `hidePanel`, which share a `Mutex`-guarded `panel` string; the panel is erased with `\u{1B}[J` and the cursor returns via `\u{1B}[<n>A`, so wrapping is switched off (`\u{1B}[?7l`) while it is drawn.
 - Exit codes: `quick_exit(0)` after `agent` and `engine` (a plain exit would take MLX's locks away from a model still reading), `quick_exit(130)` on `CancellationError` or a second Ctrl-C, `quick_exit(1)` otherwise.
@@ -149,10 +149,12 @@ Holds the running dialogue with the model: `Message` (a role, text, optional rea
 
 ### Agent.swift, first part
 
-The entry point for `loom agent`. The `@MainActor final class Agent` owns a `SharedEngine`, a `Judge`, a `Tools` and a `Conversation`, and drives the whole loop: `run()` either works on a request given on the command line or on stdin, or opens a `Window` and calls `converse()`, which reads lines and passes them to `answer(_:)`. `answer` dispatches the slash commands listed in `Self.commands` and otherwise calls `work(on:)`, which resets the `effort` tally, compacts if needed, and calls `carryThrough(_:in:)` — the loop that keeps calling `reply(in:mayCallTools:)` and `carryOut` until nothing is left to do, then prints seconds, steps and tokens/s.
+The entry point for `loom agent`. The `@MainActor final class Agent` owns a `SharedEngine`, a `Judge`, a `Tools` and a `Conversation`, and drives the whole loop: `run()` either works on a request given on the command line or on stdin, or opens a `Window` and calls `converse()`, which reads lines and passes them to `answer(_:)`. `answer` dispatches the slash commands listed in `Self.commands` and otherwise calls `work(on:)`, which resets the `spent` tally, compacts if needed, and calls `carryThrough(_:in:)` — the loop that keeps calling `reply(in:mayCallTools:)` and `carryOut` until nothing is left to do, then prints seconds, steps and tokens/s.
 
 - **State it keeps**: `options`, `folder`, `engine`, `judge`, `tools`, `conversation`, an optional `helper` (a second `Conversation` for a sub-task), `current` (the in-flight `Task`), and the queues `answered`/`unanswered` for what the user wrote while the model worked.
 - **Limits, as numbers**: `refusalLimit = 3` refused look-ups before tools are withdrawn, `failureLimit = 5` useless replies before it throws, `looksLimit = 10` steps without a file change before a helper must answer, `muchReading = 0.33` of the context before the model is told to hand reading to `for_each`, `titleLimit = 24` characters, `attemptLimit = 10` retries when the GPU fails, `quickSteps = 3` before `learnSkill()` has the judge pick a skill for the request, and before the model is asked whether anything is left.
+- **Effort**: `/effort` sets `Conversation.effort`. `low` allows 500 tokens of thought before each step and `high` 2,000, while `off` leaves it out. Qwen4 is also told the word, which stands at the beginning of its prompt, so after a change it reads the whole conversation again. Helpers stay at `low`, or `off`, with the budget of their `Errand`.
+- **Title**: after the first step, or the first answer, `findSubject` has the judge find a title of at most 24 characters. It shows on the box and in the terminal's own title until `/rename` gives another one. `Session.title` keeps it, but the file is still named after the request.
 - **On disk**: `save(after:)` writes the conversation to `~/loom/sessions` as a `Session`, after each step of the work (`keep()`) and at its end, and only the main one, never a helper's. `conversation.save()` is something else: when loom is left, it keeps what the model has read in `~/loom/cache`.
 - **Other looms**: `follow(to:)` takes over the model that another loom has changed to, and says so; `wanted` keeps it quiet about a change of its own. `saved` remembers under which name and when the conversation was saved. If the file was saved since, another loom goes on with the same conversation, and this one gets a new name instead of writing over it.
 - **Surprises**: A bare `/resume` or `/delete` is answered with "There are no saved conversations yet", because the window opens its list of names instead of sending them as long as there are any. `resume(_:)` deliberately nils `sessionName` and `title` first, so a half-failed load can't be saved under the old name. `pipedText()` polls stdin for 2000 ms and warns, because a program that starts loom may leave the input open.
@@ -160,10 +162,10 @@ The entry point for `loom agent`. The `@MainActor final class Agent` owns a `Sha
 
 ### Agent.swift, second part
 
-Private machinery of the agent that sits behind the public loop: `answerAsides` lets the user speak while helpers work and answers in a sentence or two without tools; `persevere` reruns a block after a `Setback`, when the GPU fails or the engine's process ends, with a pause of `min(10 << attempt, 300)` seconds; `carryOut` feeds tool results back into a `Conversation`, skipping calls once the user has written something new; `undo` reports what `tools.undo()` took back. The rest builds the prompt text: `instructions`, `helperInstructions`, `rules`, `character`, `situation`, `description` and `guide`.
+Private machinery of the agent that sits behind the public loop: `answerAsides` lets the user speak while helpers work and answers in a sentence or two without tools; `persevere` reruns a block after a `Setback`, when the GPU fails or the engine's process ends, with a pause of `min(10 << attempt, 300)` seconds; `carryOut` feeds tool results back into a `Conversation`, skipping calls once the user has written something new; `undo` reports what `tools.undo()` took back. The rest builds the prompt text: `instructions`, `helperInstructions`, `rules`, `character`, `machine`, `situation`, `description` and `guide`.
 
 - Prompts are assembled from `~/loom/AGENTS.md` (via `Loom.text(of:orNew:)`, falling back to `Install.character`) and, if present in the working folder, `CLAUDE.md`; the first existing of `AGENTS.md`/`CLAUDE.md` is quoted under "From …".
-- `instructions` returns two texts: who the agent is and the rules, about 3500 tokens with the tools, which are the same in every folder and on every day, and then the date, the folder and its guide, mostly under 100. opencode has them in this order too. A loom in another folder, or after midnight, has only the second one to read.
+- `instructions` returns two texts: who the agent is, the Mac and the model it runs on, and the rules, about 3500 tokens with the tools, which are the same in every folder and on every day, and then the date, the folder and its guide, mostly under 100. opencode has them in this order too. A loom in another folder, or after midnight, has only the second one to read.
 - `rules` is short, as opencode's instructions are: what concerns only one tool stands in its description, in `ToolDefinitions.swift`.
 - Folder listings are capped: `description` names at most 60 entries, then adds "and more".
 - When the user asks something while helpers work, the model gets their last 10 lines, at most 300 characters of each, so that it doesn't make up what they found.
@@ -207,7 +209,7 @@ The tail of the `Tools` type: the user-facing layer over the agent's work. It sh
 - Helper requests are capped at 16,384 tokens, and non-tool helpers are told to answer in at most 400 words.
 - `things(in:)` takes file names in any form, or runs `list` as a command. When that prints more than 10 things and most are no files, it asks the model once per list (`doubtedLists`) whether it means them.
 - `ranked` has helpers compare answers in groups of 20 and pick 5 of each until 5 are left. Those come first, and all the others after them.
-- `lookUp` counts the searches and pages that brought something and the failures in a row, and refuses repeats; a page the user named is free.
+- `lookUp` counts the searches and pages that brought something and the failures in a row, and refuses repeats; a page the user named is free. Without internet, or after 3 failures in a row with nothing found (`areInVain`), `run` adds `LookUps.advice` to the error, so that the model says what it couldn't look up and doesn't make it up, and tells the user that the answer is from memory.
 - `hasRoomForData` treats a site as carrying data if it has a `?`, is over 120 characters, or has a segment of 40 or more.
 - `url(for:)` rewrites plain spaces before AM/PM into a narrow no-break space, because macOS names screenshots that way.
 - `send` saves and restores `lookUps`, `reading` and `looks`, so a helper's reading doesn't count for others.
@@ -322,6 +324,7 @@ Turns the command line and `~/loom/config.json` into one `Options` value: the mo
 - `character` is what `AGENTS.md` says until the user changes it, and `skills` holds nine files across `document`, `measure`, `research`, `review` and `routes`.
 - The texts of the skills are in this file, so to change what new users get means to edit it. What is in `~/loom` already stays as it is.
 - `Install.run` takes no arguments at all; anything else throws "install needs nothing else".
+- `loom update` is `Install.update`: the process goes on as `sh` with the website's `install.sh`, which puts the latest loom in `~/loom/bin`, or says that it is there already. The script's checksum finds a damaged download, but it comes from the same website, so it doesn't protect from somebody who controls that.
 
 ### Dashboard.swift
 
@@ -390,13 +393,15 @@ The whole terminal UI for `loom agent`, as one `@MainActor` class. It keeps the 
 - `write` and `think` take the line still being written out again and put the longer one in its place.
 - `confirm()` saves and restores `draft` and `recalled` around the question, so a half-written message survives it.
 - Text that arrives at once is taken for dragged files only when it is nothing but existing paths that begin with `/`. Then they are put between backticks, so that it is clear "where a name with spaces ends"; any other text goes in as it is.
+- Terminals paste only text. For Ctrl-V, or an empty paste, which some send for Cmd-V, `pastePicture` keeps the picture from the clipboard as a file and writes its path, as for a dragged file.
+- A command's `aliases` count with or without a slash, but only as the whole message. `send` puts the command's name in their place.
 - `choose(among:)` shows the answers in the list above the box, each with a letter. A letter alone marks its answer, and any other text is an answer of the user's own.
 - `marked()` skips the first two columns because they are "only a margin".
 - A command is recognised by exact name or `name` followed by a space, and the queue is split at the first command (`waiting`), so a message written after a command waits for it.
 
 ### Window.swift, second part
 
-The tail of the window: copying the selection, and everything that paints the screen. `copySelection` walks the rows between `selection.from` and `.to`, keeps only the cells whose style contains `.selected`, drops trailing spaces, writes the result to `NSPasteboard.general` and sets `hint = "copied"`. `draw` re-reads the terminal size with `currentSize()`, rebuilds `rows`, and sends only the rows that differ from `shown`, hiding the cursor with `\e[?25l` and restoring it after. `bottom()` assembles what stands below the conversation: the status line, the queue, the stashed line, the choice list, the draft box, then either a hint or the footer. `label` is either the yes/no prompt or the spinner with the working time.
+The tail of the window: copying the selection, and everything that paints the screen. `copySelection` walks the rows between `selection.from` and `.to`, keeps only the cells whose style contains `.selected`, drops trailing spaces, writes the result to `NSPasteboard.general` and sets `hint = "copied"`. `draw` re-reads the terminal size with `currentSize()`, rebuilds `rows`, and sends only the rows that differ from `shown`, hiding the cursor with `\e[?25l` and restoring it after. `bottom()` assembles what stands below the conversation: the status line, the queue, the stashed line, the choice list, the draft box, then either a hint or the footer: the folder, auto or manual, the effort, how full the context is (yellow from `nearlyFull` on), the model and how the last work went. A narrow window cuts it at the end. `label` is either the yes/no prompt or the spinner with the working time.
 
 - `update()` waits 15 ms in a `Task` that nothing cancels, then draws.
 - Widths come from the terminal: `boxWidth` is `columns - 7`, and every row is `cut(to:)` to `columns - 1`.

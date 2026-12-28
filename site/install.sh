@@ -24,10 +24,14 @@ main() {
     curl -fsSL "@ADDRESS@/loom.tar.gz" -o "$new/loom.tar.gz"
     echo "@SUM@  $new/loom.tar.gz" | shasum -a 256 -c - >/dev/null 2>&1 || fail "the download is damaged, try again"
     tar xzf "$new/loom.tar.gz" -C "$new"
+    if cmp -s "$new/loom" "$bin/loom"; then
+        echo "You already have the latest one, $("$bin/loom" --version)."
+        return
+    fi
     # Moved into place, because macOS kills a program whose file is written over.
     mv "$new/loom" "$new/LICENSES.txt" "$bin/"
     if [ -n "$update" ]; then
-        echo "loom is up to date."
+        echo "Updated to $("$bin/loom" --version). Close the ones that are open and start them again."
         return
     fi
     "$bin/loom" install >/dev/null

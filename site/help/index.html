@@ -87,6 +87,7 @@ loom agent</pre>
         <dl class="pairs">
           <div><dt>enter</dt><dd>Sends what you wrote. At a question it means yes.</dd></div>
           <div><dt>ctrl-J</dt><dd>Starts a new line.</dd></div>
+          <div><dt>ctrl-V</dt><dd>Puts in the picture that is in the clipboard. In some terminals cmd-V does too.</dd></div>
           <div><dt>esc</dt><dd>Stops the work.</dd></div>
           <div><dt>shift-tab</dt><dd>Goes from auto to manual and back. See
             <a href="#asks">When it asks you</a>.</dd></div>
@@ -105,7 +106,8 @@ loom agent</pre>
         <dl class="pairs">
           <div><dt><code>/new</code></dt><dd>Starts another conversation.</dd></div>
           <div><dt><code>/resume</code></dt><dd>Goes on with an earlier one.</dd></div>
-          <div><dt><code>/rename</code></dt><dd>Gives this one a name of up to 24 characters.</dd></div>
+          <div><dt><code>/rename</code></dt><dd>Gives this one a name of up to 24 characters, in place
+            of the title that loom finds for it.</dd></div>
           <div><dt><code>/delete</code></dt><dd>Moves an earlier one to the Trash.</dd></div>
           <div><dt><code>/cd</code></dt><dd>Works in another folder.</dd></div>
           <div><dt><code>/model</code></dt><dd>Goes on with another model in the same conversation. Other open
@@ -114,10 +116,10 @@ loom agent</pre>
             What commands did stays.</dd></div>
           <div><dt><code>/compact</code></dt><dd>Shortens the conversation to a summary. When the context is full,
             that happens by itself.</dd></div>
-          <div><dt><code>/think</code></dt><dd>Turns the reasoning before each step off or on. Without it loom is
-            faster and makes more mistakes.</dd></div>
+          <div><dt><code>/effort</code></dt><dd>How much the model thinks before each step: low, as at first, high
+            or off. With high it is slower, and with off faster, with more mistakes.</dd></div>
           <div><dt><code>/help</code></dt><dd>Shows the keys.</dd></div>
-          <div><dt><code>/quit</code></dt><dd>Leaves.</dd></div>
+          <div><dt><code>/quit</code></dt><dd>Leaves. So do exit and bye, also without the slash.</dd></div>
         </dl>
       </section>
 
@@ -257,7 +259,10 @@ loom agent /Volumes/Disk/Qwen3.5-9B-MLX-4bit</pre>
 
       <section id="update">
         <h2>Update and remove</h2>
-        <p>The command that installed loom also updates it. Your settings, conversations and models stay.</p>
+        <p>Your settings, conversations and models stay.</p>
+<pre>loom update</pre>
+        <p><code>loom --version</code> shows which one you have, and the end of this page which one is the latest.
+          A loom from before 1.1 doesn't know these two yet. The command that installed it updates it too:</p>
 <pre>curl -fsSL @ADDRESS@/install.sh | sh</pre>
         <p>To remove loom, delete the folder <code>~/loom</code> and the line with <code>loom/bin</code> in
           <code>~/.zprofile</code>.</p>
@@ -266,7 +271,7 @@ loom agent /Volumes/Disk/Qwen3.5-9B-MLX-4bit</pre>
   </div>
 </div>
 
-<footer><div class="in">For the loom of @DATE@.</div></footer>
+<footer><div class="in">For @VERSION@ of @DATE@.</div></footer>
 
 </body>
 </html>

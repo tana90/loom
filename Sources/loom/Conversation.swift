@@ -16,6 +16,15 @@ struct Message: Codable, Sendable {
     var isAside: Bool?
 }
 
+/// How much the model thinks before each step.
+enum Effort: String, CaseIterable {
+    case low, high, off
+
+    /// Tokens of thought. The 35B needs about 11 seconds for 500, and longer thoughts mostly go round in
+    /// circles. With 300 it mixed up the stations of a metro line.
+    var budget: Int { self == .high ? 2000 : 500 }
+}
+
 /// A conversation with the model. Its replies are shown in the terminal while it writes them.
 @MainActor
 final class Conversation {
@@ -90,12 +99,12 @@ final class Conversation {
     private var reading: Task<Void, any Error>?
     /// Tokens that the model has to keep in mind, new messages estimated.
     private(set) var size = 0
-    /// Whether the model reasons before it answers. About simple things it does so in a sentence, and
-    /// without that it miscounts and writes code that doesn't build.
-    var isThinking = true
-    /// Tokens of thought before each step. The 35B needs about 11 seconds for 500, and longer thoughts mostly
-    /// go round in circles. With 300 it mixed up the stations of a metro line.
-    var reasoningBudget = 500
+    /// About simple things the model thinks only for a sentence, and without that it miscounts and writes
+    /// code that doesn't build.
+    var effort = Effort.low
+    private var isThinking: Bool { effort != .off }
+    /// Tokens of thought before each step, if not those of `effort`.
+    var reasoningBudget: Int?
     /// Tokens of a reply, with the thoughts. A longer one is most likely the same lines over and over.
     var replyLimit = 16_384
     /// Whether the disk keeps what the model has read of it.
@@ -551,8 +560,8 @@ final class Conversation {
 
     private func request(for messages: [Message], isThinking: Bool) -> Request {
         Request(
-            messages: messages, tools: tools, reasoningEffort: isThinking ? "low" : "none",
-            reasoningBudget: reasoningBudget, maxTokens: replyLimit, store: isStored)
+            messages: messages, tools: tools, reasoningEffort: isThinking ? effort.rawValue : "none",
+            reasoningBudget: reasoningBudget ?? effort.budget, maxTokens: replyLimit, store: isStored)
     }
 
     /// What the model does while no text comes from it.

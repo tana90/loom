@@ -11,7 +11,7 @@ struct Session: Codable {
     let summaries: [String]
     /// Tokens that the model has to keep in mind.
     let size: Int
-    /// What the user has called it, if anything.
+    /// What the user has called it, or else what it is about.
     var title: String?
 
     /// The names of all of them, the latest first.

@@ -28,7 +28,8 @@ actor Shell {
     }
 
     private static let logs = Loom.folder.appending(path: "cache/background")
-    /// Where the whole output is when it is too long for the model, for a week and up to so many bytes.
+    /// Where the whole output is when it is too long for the model, for a week and up to so many bytes, and
+    /// where pasted pictures are.
     private static let outputs = Loom.folder.appending(path: "cache/output")
     private static let outputLimit = 10_000_000
 
@@ -186,15 +187,20 @@ actor Shell {
             .joined(separator: "\n").trimmingCharacters(in: .newlines)
     }
 
-    /// A file for an output that begins with `head`, after the old ones were deleted.
-    private static func newOutput(from head: Data) throws -> (file: URL, handle: FileHandle) {
+    /// Where a new file can be kept for a week, after the old ones were deleted.
+    static func newPlace(type: String) throws -> URL {
         try FileManager.default.createDirectory(at: outputs, withIntermediateDirectories: true)
         for old in try FileManager.default.contentsOfDirectory(
             at: outputs, includingPropertiesForKeys: [.contentModificationDateKey])
         where try isOlder(old, than: 7) {
             try FileManager.default.removeItem(at: old)
         }
-        let file = outputs.appending(path: "\(Int(Date.now.timeIntervalSince1970 * 1000)).txt")
+        return outputs.appending(path: "\(Int(Date.now.timeIntervalSince1970 * 1000)).\(type)")
+    }
+
+    /// A file for an output that begins with `head`.
+    private static func newOutput(from head: Data) throws -> (file: URL, handle: FileHandle) {
+        let file = try newPlace(type: "txt")
         try head.write(to: file)
         let handle = try FileHandle(forWritingTo: file)
         try handle.seekToEnd()

@@ -13,6 +13,8 @@ struct Options: Sendable {
                loom list                      show the models in ~/loom/models
                loom pull <model> [folder]     download a model from Hugging Face
                loom install                   put settings and a few skills in ~/loom; what is there stays
+               loom update                    get the latest loom; settings, models and the rest stay
+               loom --version                 show which loom this is
 
         A model is started by its name in the list or by a part of it that no other name has.
         With only one model the name can be left out. One kept elsewhere is started by its path, such as

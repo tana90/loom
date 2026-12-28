@@ -5,6 +5,8 @@ import Synchronization
 enum Loom {
     /// Everything loom writes goes here, in plain sight. It can be deleted at any time.
     static let folder = URL.homeDirectory.appending(path: "loom")
+    /// Raised by hand for each release.
+    static let version = "1.1"
 
     /// A file in there that is the user's to change. A missing one gets `text`, to be found there.
     static func text(of name: String, orNew text: String) throws -> String {
@@ -22,6 +24,7 @@ enum Loom {
             let arguments = CommandLine.arguments.dropFirst()
             switch arguments.first {
             case nil, "help", "--help", "-h": return print(Options.usage)
+            case "--version": return print("loom \(version)")
             case "agent":
                 let (options, engine) = try await join(arguments.dropFirst(), isForAgent: true)
                 try await Agent(options: options, engine: engine).run()
@@ -34,6 +37,7 @@ enum Loom {
             case "list": return try print(Models.list())
             case "pull": return try await Pull(arguments: arguments.dropFirst()).run()
             case "serve": try await serve(arguments.dropFirst())
+            case "update": try Install.update(arguments.dropFirst())
             case let other?: throw UsageError(message: "there is no command '\(other)'")
             }
         } catch let error as UsageError {

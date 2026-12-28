@@ -169,10 +169,28 @@ final class Tools {
         var count = 0
         var limit = quickLimit
         var failuresInARow = 0
+        /// Whether one of them found something, also a page that isn't in `count`.
+        var hasFound = false
+        /// Whether the last one failed for lack of internet.
+        var isOffline = false
         /// How often the model wanted the same again, or more than it may have.
         var refused = 0
 
         var hasRoom: Bool { count < limit && failuresInARow < Self.failureLimit }
+        /// Whether the model has only its memory left to answer from.
+        var areInVain: Bool { isOffline || !hasFound && failuresInARow >= Self.failureLimit }
+
+        /// For the model when they are in vain. Asked offline for a price, the 9B still made one up in 2 of 4
+        /// tries, and in 4 of 4 with two other wordings.
+        static let advice = """
+            [The web can't help with this now, so don't try other ways to get there. Files and commands on \
+            this Mac work as before. Begin your answer by saying what you couldn't look up, and that the \
+            rest is from memory. Prices, news, versions and whatever else changes with time you can't know \
+            now: say so, and give no number for them, not even a rough or an old one. Of other things leave \
+            out the exact years, numbers and names, unless they are common knowledge, and say what you left \
+            out. Never make up a source. A gap is better than a mistake. With such an answer this part of \
+            the request is done.]
+            """
     }
 
     /// The model's own place, for scripts, lists and whatever else helps it. What it writes there needs
@@ -259,7 +277,7 @@ final class Tools {
         knownText += request
         lookUps.request += "\n\(request)"
         lookUps.limit = max(lookUps.limit, lookUps.count + LookUps.quickLimit)
-        lookUps.failuresInARow = 0
+        (lookUps.failuresInARow, lookUps.isOffline) = (0, false)
         looks.repeats = 0
     }
 
@@ -332,6 +350,12 @@ final class Tools {
             try Task.checkCancellation()
             Terminal.result(describe(error), .red)
             result.content = "Error: \(describe(error))"
+            if ["web_search", "web_fetch"].contains(call.function.name), lookUps.areInVain {
+                // The model may forget to say so.
+                Terminal.note(
+                    "This couldn't be looked up, so what the model says about it is from its memory.", .red)
+                result.content += "\n\n\(LookUps.advice)"
+            }
         }
         return result
     }
@@ -1019,24 +1043,28 @@ final class Tools {
     /// Searches or opens a page, unless the model did the same before, has had its share or fails again and
     /// again. A page that the user named is free.
     private func lookUp(
-        _ what: String, isFree: Bool = false, action: () async throws -> String
+        _ what: String, isSearch: Bool = false, isFree: Bool = false, action: () async throws -> String
     ) async throws -> String {
         let isNew = !lookUps.tried.contains(what.words)
         guard isNew, isFree || lookUps.hasRoom else {
             lookUps.refused += 1
             let reason = isNew ? "that was enough looking up for this request" : "you already tried this"
-            throw CommandError("\(reason); go on with what you found")
+            throw CommandError(lookUps.areInVain ? reason : "\(reason); go on with what you found")
         }
         lookUps.tried.insert(what.words)
         do {
             let text = try await action()
-            lookUps.failuresInARow = 0
+            (lookUps.failuresInARow, lookUps.isOffline, lookUps.hasFound) = (0, false, true)
             if !isFree { lookUps.count += 1 }
             // Otherwise the model tries further ones, and thinks about each.
             let isLast = lookUps.count == lookUps.limit
             return text + (isLast ? "\n\n[This was the last search or page. Go on with what you have.]" : "")
         } catch {
             lookUps.failuresInARow += 1
+            // The address of the search is surely right, but that of a page may be wrong.
+            let signs: [URLError.Code] =
+                [.notConnectedToInternet] + (isSearch ? [.cannotFindHost, .dnsLookupFailed] : [])
+            lookUps.isOffline = (error as? URLError).map { signs.contains($0.code) } ?? false
             throw error
         }
     }
@@ -1046,7 +1074,7 @@ final class Tools {
         let isResearch = search.thorough == true && lookUps.count == 0
         if isResearch { lookUps.limit = LookUps.researchLimit }
         Terminal.step(isResearch ? "Research on the web" : "Search the web for", search.query)
-        return try await lookUp(search.query) {
+        return try await lookUp(search.query, isSearch: true) {
             let results = try await Terminal.showing { "searching" } during: {
                 try await web.search(
                     search.query, for: lookUps.request, known: lookUps.knownPages, size: partSize)

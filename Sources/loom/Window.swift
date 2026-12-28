@@ -16,6 +16,8 @@ final class Window {
         let name: String
         let help: String
         var argument: Argument?
+        /// What else it can be called, with or without a slash.
+        var aliases: [String] = []
     }
 
     /// Something to pick from the list above the box.
@@ -47,6 +49,8 @@ final class Window {
     private static let tips = "/ commands · @ files · shift-tab auto/manual · esc stops"
     private static let farewell = "ctrl-c again leaves"
     private static let listHeight = 8
+    /// From here on the context stands out, because soon the conversation gets shortened.
+    private static let nearlyFull = 0.8
     /// An empty one and the one that says what goes on.
     private static let rowsAboveWaiting = 2
     private static let spinner = Array("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
@@ -66,8 +70,15 @@ final class Window {
     var folder: URL
 
     var model: String
-    /// What the user has called the conversation.
-    var title = ""
+    var effort = Effort.low
+    /// What the conversation is called, here and in the bar or the tab of the terminal.
+    var title = "" {
+        didSet {
+            // A control character would end the name early, and the terminal obey what follows.
+            let name = String(title.unicodeScalars.filter { $0.properties.generalCategory != .control })
+            FileHandle.standardOutput.write(Data("\u{1B}]0;\(name)\u{07}".utf8))
+        }
+    }
     /// Whether the user wants to be asked before everything that changes something.
     private(set) var isManual = false
     private let commands: [Command]
@@ -131,10 +142,11 @@ final class Window {
 
     // MARK: - Terminal
 
+    // The terminal also keeps its own title meanwhile, if it can.
     private static let entering =
-        "\u{1B}[?1049h\u{1B}[?7l\u{1B}[?2004h\u{1B}[?1002h\u{1B}[?1006h"
+        "\u{1B}[22;0t\u{1B}[?1049h\u{1B}[?7l\u{1B}[?2004h\u{1B}[?1002h\u{1B}[?1006h"
     private nonisolated static let leaving: StaticString =
-        "\u{1B}[?1006l\u{1B}[?1002l\u{1B}[?2004l\u{1B}[?7h\u{1B}[?25h\u{1B}[?1049l"
+        "\u{1B}[?1006l\u{1B}[?1002l\u{1B}[?2004l\u{1B}[?7h\u{1B}[?25h\u{1B}[?1049l\u{1B}]0;\u{07}\u{1B}[23;0t"
     /// How the terminal was set before the window.
     private nonisolated static let settings = {
         var settings = termios()
@@ -394,6 +406,9 @@ final class Window {
         case .text(let text):
             draft.insert(droppedFiles(in: text) ?? text)
             findChoices()
+        case .paste:
+            pastePicture()
+            findChoices()
         default:
             draft.apply(key)
             findChoices()
@@ -412,12 +427,39 @@ final class Window {
         let areFiles = paths.allSatisfy { $0.hasPrefix("/") && FileManager.default.fileExists(atPath: $0) }
         guard areFiles, let path = paths.first else { return nil }
         if case .folder? = commandWithArgument?.command.argument { return path }
+        return mention(of: paths)
+    }
+
+    private func mention(of paths: [String]) -> String {
         // Between backticks it is clear where a name with spaces ends.
-        return (draft.word.isEmpty ? "" : " ") + paths.map { "`\($0)` " }.joined()
+        (draft.word.isEmpty ? "" : " ") + paths.map { "`\($0)` " }.joined()
+    }
+
+    /// Writes the path of the picture in the clipboard, which becomes a file for that. The terminal itself
+    /// pastes only text.
+    private func pastePicture() {
+        let clipboard = NSPasteboard.general
+        // With a file from the Finder there can also be a picture, but only of its icon.
+        let files = clipboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+        if let files = files as? [URL], !files.isEmpty {
+            return draft.insert(mention(of: files.map(\.path)))
+        }
+        let png = clipboard.data(forType: .png)
+        guard let picture = png ?? clipboard.data(forType: .tiff) else {
+            hint = "there is no picture in the clipboard"
+            return
+        }
+        do {
+            let file = try Shell.newPlace(type: png == nil ? "tiff" : "png")
+            try picture.write(to: file)
+            draft.insert(mention(of: [file.path]))
+        } catch {
+            hint = "the picture can't be kept: \(describe(error))"
+        }
     }
 
     private func send() {
-        let text = draft.string.trimmingCharacters(in: .whitespacesAndNewlines)
+        var text = draft.string.trimmingCharacters(in: .whitespacesAndNewlines)
         // A question with answers to choose from needs one.
         if asker != nil, text.isEmpty, !options.isEmpty { return }
         if let asker {
@@ -428,6 +470,8 @@ final class Window {
         }
         // A command that needs more than its name opens its list. If that is empty, the agent says why.
         if text.isEmpty || openList() { return }
+        let word = String(text.lowercased().trimmingPrefix("/"))
+        if let command = commands.first(where: { $0.aliases.contains(word) }) { text = command.name }
         history.append(text)
         (draft, recalled, top, selection) = (stash ?? Draft(), nil, nil, nil)
         stash = nil
@@ -761,11 +805,19 @@ final class Window {
         if let hint = hint ?? top.map({ _ in "scrolled up, esc goes back" }) {
             rows.append([Cell](" \(hint)", .accent))
         } else {
-            let context = "context \(Int(fullness() * 100))% full"
-            let more = " · \(model) · \(context)" + (summary.isEmpty ? "" : " · \(summary)")
-            let mode = isManual ? [Cell]("manual", .accent) : [Cell]("auto", .dim)
-            let footer = [Cell](" \(folderName)", .accent) + [Cell](" · ", .dim) + mode + [Cell](more, .dim)
-            let tips = [Cell](" · \(Self.tips)", .dim)
+            func part(_ text: String, _ style: Style = .dim) -> [Cell] {
+                [Cell](" · ", .dim) + [Cell](text, style)
+            }
+            let fullness = fullness()
+            // A narrow window shows only the first ones.
+            var footer = [Cell](" \(folderName)", .accent)
+            footer += isManual ? part("manual", .accent) : part("auto")
+            footer += part("effort \(effort.rawValue)", effort == .low ? .dim : .accent)
+            let contextStyle: Style = fullness < Self.nearlyFull ? .dim : .yellow
+            footer += part("context \(Int(fullness * 100))% full", contextStyle)
+            footer += part(model)
+            if !summary.isEmpty { footer += part(summary) }
+            let tips = part(Self.tips)
             rows.append(footer.width + tips.width > width ? footer : footer + tips)
         }
         return (rows.map { $0.cut(to: width) }, cursor)

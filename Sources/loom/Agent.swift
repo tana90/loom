@@ -22,9 +22,11 @@ final class Agent {
         .init(
             name: "/compact",
             help: "shorten the conversation to a summary, as happens by itself when the context is full"),
-        .init(name: "/think", help: "switch the reasoning before each step off or on: faster, more mistakes"),
+        .init(
+            name: "/effort", help: "how much the model thinks before each step: more is slower",
+            argument: .name(among: { Effort.allCases.map(\.rawValue) })),
         .init(name: "/help", help: "show the keys, and the files that are yours to change"),
-        .init(name: "/quit", help: "leave"),
+        .init(name: "/quit", help: "leave, as exit and bye do", aliases: ["quit", "exit", "bye"]),
     ]
     private static let help = """
         Esc         stops the work. What you write meanwhile reaches the model after its next step.
@@ -35,6 +37,7 @@ final class Agent {
         ↑ ↓         bring back what you wrote earlier
         Fn-↑ Fn-↓   scroll by a page, besides the trackpad
         Ctrl-J      starts a new line
+        Ctrl-V      puts in the picture that is in the clipboard. In some terminals Cmd-V does too.
         What you select with the mouse is copied.
         A click on ▸ shows what the model thought, and another one hides it.
 
@@ -45,8 +48,8 @@ final class Agent {
         sessions                your conversations, for /resume
         answers                 what the helpers found that did the parts of long work
         scratchpad              what the agent makes for itself, such as scripts. You can always delete it.
-        cache                   what the model has read, to go on faster, and long outputs of commands, for a
-                                week. You can always delete it.
+        cache                   what the model has read, to go on faster, and for a week pasted pictures and
+                                long outputs of commands. You can always delete it.
         """
     /// The language of the instructions.
     private static let english = Locale(identifier: "en_US")
@@ -81,7 +84,7 @@ final class Agent {
     /// The conversation of the helper who is at work, if one is.
     private var helper: Conversation?
     /// What the user's request has taken so far, with the seconds in which the model wrote.
-    private var effort = (steps: 0, tokens: 0, writing: 0.0)
+    private var spent = (steps: 0, tokens: 0, writing: 0.0)
     /// The reply that the model works on, unless it is a helper's.
     private var current: Task<Conversation.Reply, any Error>?
     /// What the user has written while helpers were at work. It was answered, but isn't in the conversation.
@@ -91,7 +94,9 @@ final class Agent {
     /// What the conversation is saved as, once it has begun, and when it was.
     private var saved: (name: String, date: Date?)?
     /// What the user has called it.
-    private var title: String? { didSet { Terminal.window?.title = title ?? "" } }
+    private var title: String? { didSet { subject = nil } }
+    /// What it is about in the model's words, shown until the user calls it something.
+    private var subject: String? { didSet { Terminal.window?.title = title ?? subject ?? "" } }
 
     init(options: Options, engine: SharedEngine) throws {
         self.options = options
@@ -109,7 +114,8 @@ final class Agent {
             folder: folder, judge: judge, skills: skills, canSee: canSee,
             canAsk: options.request == nil && Terminal.isInteractive, contextLimit: options.contextLimit)
         conversation = Conversation(
-            engine: engine, instructions: try Self.instructions(for: folder, tools: tools),
+            engine: engine,
+            instructions: try Self.instructions(for: folder, tools: tools, model: options.modelID),
             tools: tools.definitions, limit: options.contextLimit)
         tools.help = { [unowned self] in try await help(with: $0) }
     }
@@ -138,6 +144,7 @@ final class Agent {
         let window = Window(model: options.modelID, folder: folder, commands: Self.commands) {
             [unowned self] in (helper ?? conversation).fullness
         }
+        window.effort = conversation.effort
         window.open()
         window.onAside = { [unowned self] in hurry(isUrgent: $0) }
         Terminal.window = window
@@ -180,9 +187,6 @@ final class Agent {
         case "/new": try startAnew()
         case "/undo": try undo()
         case "/compact": try await compact(conversation)
-        case "/think":
-            conversation.isThinking.toggle()
-            Terminal.note(conversation.isThinking ? "Reasons before each step." : "Answers at once.")
         case "/resume", "/delete":
             Terminal.note("There are no saved conversations yet. Each one is saved after its first step.")
         case _ where line.hasPrefix("/resume "): try resume(argument)
@@ -191,6 +195,12 @@ final class Agent {
         case _ where line.hasPrefix("/rename "): try rename(to: argument)
         case _ where line.hasPrefix("/cd "): try move(to: argument)
         case _ where line.hasPrefix("/model "): try await change(to: argument)
+        case _ where line.hasPrefix("/effort "):
+            guard let effort = Effort(rawValue: argument) else {
+                throw CommandError("effort can be \(Effort.allCases.map(\.rawValue).joined(separator: ", "))")
+            }
+            conversation.effort = effort
+            Terminal.window?.effort = effort
         case _ where line.wholeMatch(of: #/\/\w+/#) != nil:
             Terminal.note("There is no \(line). A / in the box lists what there is.")
         default: try await work(on: line)
@@ -202,7 +212,7 @@ final class Agent {
     /// Begins a conversation without anything from the one before. It gets new instructions, because the date
     /// or the user's AGENTS.md may have changed.
     private func startAnew() throws {
-        let instructions = try Self.instructions(for: folder, tools: tools)
+        let instructions = try Self.instructions(for: folder, tools: tools, model: options.modelID)
         (saved, title) = (nil, nil)
         tools.hasSeenFiles = false
         tools.forgetFiles()
@@ -216,7 +226,7 @@ final class Agent {
 
     private func save(after line: String) {
         guard var session = conversation.session(in: folder) else { return }
-        session.title = title
+        session.title = title ?? subject
         var name = saved?.name ?? Session.name(for: title ?? line)
         if let date = Session.date(of: name), date != saved?.date {
             // Another loom goes on with the same one, and would lose what it has written.
@@ -260,10 +270,11 @@ final class Agent {
     }
 
     /// Tells what day it is by now and what the folder has. Nil if the rest of the instructions has changed
-    /// too, such as the user's AGENTS.md.
+    /// too, such as the model or the user's AGENTS.md.
     private func news(for session: Session) throws -> String? {
         let instructions = session.messages.prefix { $0.role == "system" }.map(\.content).joined()
-        guard instructions.hasPrefix(try Self.character()), instructions.contains(Self.rules(for: tools))
+        guard instructions.hasPrefix(try Self.character()), instructions.contains(Self.rules(for: tools)),
+            instructions.contains(Self.machine(with: options.modelID))
         else { return nil }
         let guide = try Self.guide(in: folder)
         let isKnown = session.messages.contains { $0.content.contains(guide) }
@@ -341,7 +352,8 @@ final class Agent {
         options.model = model
         tools.canSee = try Models.canSee(model)
         conversation.change(
-            instructions: try Self.instructions(for: folder, tools: tools), tools: tools.definitions)
+            instructions: try Self.instructions(for: folder, tools: tools, model: options.modelID),
+            tools: tools.definitions)
         Terminal.window?.model = options.modelID
     }
 
@@ -354,7 +366,7 @@ final class Agent {
     }
 
     private func work(in new: URL) throws {
-        let instructions = try Self.instructions(for: new, tools: tools)
+        let instructions = try Self.instructions(for: new, tools: tools, model: options.modelID)
         let place = try Self.description(of: new) + Self.guide(in: new)
         // Commands start there too.
         guard FileManager.default.changeCurrentDirectoryPath(new.path) else {
@@ -368,7 +380,7 @@ final class Agent {
 
     private func work(on request: String) async throws {
         let start = ContinuousClock.now
-        effort = (0, 0, 0)
+        spent = (0, 0, 0)
         // Left over when the last work ended before the model came to them.
         (answered, unanswered, tools.patience) = ([], [], nil)
         tools.begin(request)
@@ -376,9 +388,18 @@ final class Agent {
         conversation.add(Message(role: "user", content: request))
         _ = try await carryThrough(request, in: conversation)
         let seconds = (ContinuousClock.now - start).seconds
-        let steps = effort.steps == 1 ? "1 step" : "\(effort.steps) steps"
-        let speed = Double(effort.tokens) / effort.writing
+        let steps = spent.steps == 1 ? "1 step" : "\(spent.steps) steps"
+        let speed = Double(spent.tokens) / spent.writing
         Terminal.finish(String(format: "%.1f s, %@, %.1f tokens/s", seconds, steps, speed))
+        await findSubject()
+    }
+
+    /// Takes the model about a second, once in a conversation.
+    private func findSubject() async {
+        guard title == nil, subject == nil, Terminal.window != nil, let request = conversation.requests.first
+        else { return }
+        // Without one nothing is lost, and the next request tries again.
+        subject = try? await judge.subject(of: request, limit: Self.titleLimit)
     }
 
     /// Calls the skill that is for the request in the name of the model, which often doesn't think of it.
@@ -405,7 +426,8 @@ final class Agent {
             engine: engine,
             instructions: [try Self.helperInstructions(for: folder, mayCallTools: errand.mayCallTools)],
             tools: errand.mayCallTools ? tools.helperDefinitions : [], limit: options.contextLimit)
-        helper.isThinking = conversation.isThinking
+        // There can be hundreds of them, and each has its own budget.
+        helper.effort = conversation.effort == .off ? .off : .low
         helper.isStored = false
         helper.reasoningBudget = errand.thought
         helper.replyLimit = errand.limit
@@ -446,9 +468,9 @@ final class Agent {
                 isAsked = takeAsides() || isAsked
                 continue
             }
-            effort.steps += 1
-            effort.tokens += reply.tokens
-            effort.writing += reply.seconds
+            spent.steps += 1
+            spent.tokens += reply.tokens
+            spent.writing += reply.seconds
             failures = reply.problem == nil ? 0 : failures + 1
             if failures == Self.failureLimit {
                 throw CommandError("stopped, because the model wrote \(failures) useless replies in a row")
@@ -466,6 +488,8 @@ final class Agent {
                 newSteps += isRefused ? 0 : 1
                 steps += 1
                 if !reply.text.isEmpty { isAsked = false }
+                // The work may go on for long, and other windows be open beside this one.
+                if !isHelper { await findSubject() }
                 if !isHelper, steps == Self.quickSteps { try await learnSkill() }
             } else if isAsked {
                 isAsked = false
@@ -651,12 +675,13 @@ final class Agent {
 
     /// First what is the same for every loom, which the model has to read only once, then what is about
     /// `folder` and today.
-    private static func instructions(for folder: URL, tools: Tools) throws -> [String] {
+    private static func instructions(for folder: URL, tools: Tools, model: String) throws -> [String] {
         // Without it, Qwen takes "Salut!" for French.
         let country = Locale.current.region.flatMap { english.localizedString(forRegionCode: $0.identifier) }
         let common = """
             \(try character())
-            You work in the user's terminal on macOS\(country.map { ", in \($0)" } ?? "").
+            You work in the user's terminal on macOS\(country.map { ", in \($0)" } ?? ""). \
+            \(machine(with: model))
 
             \(rules(for: tools))
             """
@@ -724,6 +749,9 @@ final class Agent {
             until you call the tool. Go on until all of it is done, however many steps that takes, and \
             change nothing beyond it.
             - When the user only talks, or asks what you surely know, answer without tools.
+            - Whatever there is to know about this Mac, such as its hardware, disk, battery, network or \
+            load, a command tells: system_profiler, sysctl, pmset, df and the like. So look, and never say \
+            that you have no access to it.
             - For facts about the world, such as places, people, products, news or prices, call web_search \
             first. What you remember of those is often old, so what the tools return counts.
             - As soon as you can answer, answer. One source that fits is enough.
@@ -760,6 +788,24 @@ final class Agent {
         let date = Date.now.formatted(Date.FormatStyle(date: .complete, time: .omitted, locale: english))
         return "Today is \(date). \(try description(of: folder))"
     }
+
+    /// What the agent runs on, which a model can't know by itself.
+    private static func machine(with model: String) -> String {
+        let memory = ProcessInfo.processInfo.physicalMemory / (1 << 30)
+        let system = ProcessInfo.processInfo.operatingSystemVersion
+        return "This Mac has an \(chip), \(memory) GB of memory and macOS \(system.majorVersion)."
+            + "\(system.minorVersion). You run on it yourself, not on a server, with the model \(model)."
+    }
+
+    /// Such as Apple M3 Pro.
+    private static let chip = {
+        let key = "machdep.cpu.brand_string"
+        var size = 0
+        sysctlbyname(key, nil, &size, nil, 0)
+        var name = [UInt8](repeating: 0, count: size)
+        sysctlbyname(key, &name, &size, nil, 0)
+        return String(decoding: name.prefix { $0 != 0 }, as: UTF8.self)
+    }()
 
     private static func description(of folder: URL) throws -> String {
         let names = try folder.names(.skipsHiddenFiles)
