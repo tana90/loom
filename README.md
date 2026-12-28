@@ -29,11 +29,15 @@ It needs a Mac with Apple silicon, macOS 26 and 16 GB of memory.
 curl -fsSL https://mockapp.studio/loom/install.sh | sh
 ```
 
-Then, in a new Terminal window, get a model once. This one takes about 6 GB of disk:
+Then, in a new Terminal window, set it up and get a model once. This one takes about 6 GB of disk:
 
 ```sh
+loom init
 loom pull Qwen3.5-9B-MLX-4bit
 ```
+
+To keep everything on another disk, name it: `loom init /Volumes/MyDisk`. You can also drag the disk from the Finder
+into the window after `loom init`.
 
 With 36 GB of memory or more, `Qwen4-35B-A3B-4bit` is clearly better at code and long work. It takes about 32 GB of disk.
 
@@ -42,6 +46,7 @@ With 36 GB of memory or more, `Qwen4-35B-A3B-4bit` is clearly better at code and
 ```sh
 cd ~/Documents
 loom agent                          # talk to it, and let it work in this folder
+loom ~/Documents                    # the same, from anywhere
 loom agent -p "Sum up report.pdf"   # one request, for scripts
 loom serve                          # for other programs, at http://127.0.0.1:5666/v1
 loom update                         # get the latest one

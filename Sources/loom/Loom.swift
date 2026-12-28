@@ -3,10 +3,45 @@ import Synchronization
 
 @main
 enum Loom {
-    /// Everything loom writes goes here, in plain sight. It can be deleted at any time.
-    static let folder = URL.homeDirectory.appending(path: "loom")
+    /// Always on the Mac's own disk, for what not every other one can hold.
+    static let home = URL.homeDirectory.appending(path: "loom")
+    /// Leads to the folder that the user chose with `loom init`, if that isn't `home`. The names of disks
+    /// often have spaces, which models forget to quote, and this path has none.
+    static let link = home.appending(path: "folder")
+    /// Everything loom writes goes here, in plain sight. It can be deleted at any time. The variable
+    /// LOOM_HOME goes first, to use another one only for once.
+    static let folder: URL = {
+        guard let path = ProcessInfo.processInfo.environment["LOOM_HOME"], !path.isEmpty else {
+            return chosenFolder == nil ? home : link
+        }
+        let full = (path as NSString).expandingTildeInPath
+        return URL(filePath: full, directoryHint: .isDirectory).standardizedFileURL
+    }()
+    /// For the user, who knows it by the name of its disk.
+    static let folderName = name(of: folder == link ? chosenFolder ?? folder : folder)
+    /// For the model and its commands.
+    static let folderPath = name(of: folder)
+    /// Where `link` leads, also when the disk isn't connected.
+    static var chosenFolder: URL? {
+        (try? FileManager.default.destinationOfSymbolicLink(atPath: link.path))
+            .map { URL(filePath: $0, directoryHint: .isDirectory) }
+    }
+
+    /// Short, wide enough for any window, and without words that only programmers know.
+    private static let firstSteps = """
+        not set up yet. Type these lines one after the other, and press enter after each:
+
+          loom init                        makes a folder for all that loom keeps
+          loom pull Qwen3.5-9B-MLX-4bit    gets a model, about 6 GB, only once
+          loom agent                       starts it
+
+        Is there little room on this Mac? Then keep it all on another disk. For the
+        first line, type loom init and a space, drag the disk from the Finder into
+        this window, and press enter.
+        """
+
     /// Raised by hand for each release.
-    static let version = "1.1"
+    static let version = "1.2"
 
     /// A file in there that is the user's to change. A missing one gets `text`, to be found there.
     static func text(of name: String, orNew text: String) throws -> String {
@@ -23,22 +58,25 @@ enum Loom {
         do {
             let arguments = CommandLine.arguments.dropFirst()
             switch arguments.first {
-            case nil, "help", "--help", "-h": return print(Options.usage)
+            case nil:
+                print(Options.usage)
+                // Last, where a new user looks first.
+                do { try checkFolder() } catch {
+                    print()
+                    log(describe(error))
+                }
+                return
+            case "help", "--help", "-h": return print(Options.usage)
             case "--version": return print("loom \(version)")
-            case "agent":
-                let (options, engine) = try await join(arguments.dropFirst(), isForAgent: true)
-                try await Agent(options: options, engine: engine).run()
-                quick_exit(0)
+            case "init": return try Install.run(arguments.dropFirst())
+            case "update": try Install.update(arguments.dropFirst())
             case "engine":
                 try await EngineHost.run(with: Options(arguments: arguments.dropFirst()))
                 // The model may still be reading, and a plain exit would take MLX's locks away from under it.
                 quick_exit(0)
-            case "install": return try Install.run(arguments.dropFirst())
-            case "list": return try print(Models.list())
-            case "pull": return try await Pull(arguments: arguments.dropFirst()).run()
-            case "serve": try await serve(arguments.dropFirst())
-            case "update": try Install.update(arguments.dropFirst())
-            case let other?: throw UsageError(message: "there is no command '\(other)'")
+            case let command?:
+                try checkFolder()
+                return try await run(command, with: arguments.dropFirst())
             }
         } catch let error as UsageError {
             log("\(error.message)\n\n\(Options.usage)")
@@ -51,9 +89,47 @@ enum Loom {
         quick_exit(1)
     }
 
-    private static func serve(_ arguments: ArraySlice<String>) async throws {
-        let (options, engine) = try await join(arguments)
-        try await Server(options: options, engine: engine).run()
+    private static func run(_ command: String, with arguments: ArraySlice<String>) async throws {
+        switch command {
+        case "list": print(try Models.list())
+        case "pull": try await Pull(arguments: arguments).run()
+        case "serve":
+            let (options, engine) = try await join(arguments)
+            try await Server(options: options, engine: engine).run()
+        default:
+            guard command == "agent" || FileManager.default.changeCurrentDirectoryPath(command) else {
+                throw UsageError(message: "there is no command or folder '\(command)'")
+            }
+            let (options, engine) = try await join(arguments, isForAgent: true)
+            try await Agent(options: options, engine: engine).run()
+            quick_exit(0)
+        }
+    }
+
+    /// Whether loom has its things in `folder`. Some of them the user may have deleted, and a project can
+    /// have one of the same name.
+    static func isSetUp(_ folder: URL) -> Bool {
+        ["AGENTS.md", "config.json", "models", "skills"].count { folder.appending(path: $0).exists } > 1
+    }
+
+    /// Throws when loom has no place for its things yet, or the disk with them isn't there, which otherwise
+    /// would look as if all was lost.
+    private static func checkFolder() throws {
+        guard folder == home || folder.isFolder else { throw missingFolder }
+        guard isSetUp(folder) else { throw CommandError(firstSteps) }
+    }
+
+    static var missingFolder: CommandError {
+        CommandError(
+            """
+            can't find \(folderName), where your models and conversations are.
+            Is that on another disk? Connect it and try again. Nothing is lost.
+            To begin anew on this Mac instead: loom init ~/loom
+            """)
+    }
+
+    private static func name(of folder: URL) -> String {
+        (folder.path as NSString).abbreviatingWithTildeInPath
     }
 
     /// Joins the other looms at the model that they have in memory, or starts the one that `arguments` name.

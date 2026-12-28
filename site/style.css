@@ -62,8 +62,8 @@ footer { color: var(--soft); font-size: 15px; padding: 0 max(5vw, 20px) 40px; }
 .help nav a { display: block; padding: 6px 0; }
 .help section { padding-top: 12px; margin-bottom: 44px; max-width: 760px; }
 .help section h2 { margin-bottom: 14px; }
-.help p, .help section > ul { margin: 0 0 14px; }
-.help section > ul { padding-left: 20px; }
+.help p, .help section > ul, .help section > ol { margin: 0 0 14px; }
+.help section > ul, .help section > ol { padding-left: 20px; }
 .help li { margin-bottom: 4px; }
 .help pre { margin: 0 0 16px; padding: 14px 16px; overflow-x: auto; border: 1px solid var(--line); border-radius: 12px;
   background: light-dark(#faf6f8, #20141b); font-size: 14px; line-height: 1.5; }

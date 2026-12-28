@@ -5,10 +5,10 @@ import Synchronization
 /// The process that has the model in memory. All looms of the user share it: the first one starts it, and it
 /// ends some seconds after the last one has left.
 final class EngineHost: Sendable {
-    /// Where the looms find it.
-    static let socket = Loom.folder.appending(path: "cache/engine.sock")
+    /// Where the looms find it. A disk in ExFAT can't have a socket.
+    static let socket = Loom.home.appending(path: "cache/engine.sock")
     /// What it writes there helps when it ends unexpectedly.
-    private static let notes = Loom.folder.appending(path: "cache/engine.log")
+    private static let notes = Loom.home.appending(path: "cache/engine.log")
 
     private struct State {
         var model: URL
@@ -58,7 +58,7 @@ final class EngineHost: Sendable {
     /// What the process does, until nobody needs it any more.
     static func run(with options: Options) async throws {
         // Otherwise the disk with the folder that it was started in couldn't be taken off.
-        FileManager.default.changeCurrentDirectoryPath(Loom.folder.path)
+        FileManager.default.changeCurrentDirectoryPath(Loom.home.path)
         guard try await isAlone() else { return }
         let host = EngineHost(options: options)
         while host.state.withLock({ $0.isNeeded }) {
@@ -73,12 +73,12 @@ final class EngineHost: Sendable {
     /// Makes sure that no two of them run, as each would load a model. Waits for one that is about to end.
     private static func isAlone() async throws -> Bool {
         // The lock belongs to the process and goes with it, however it ends.
-        let folder = open(Loom.folder.path, O_RDONLY | O_CLOEXEC)
+        let folder = open(Loom.home.path, O_RDONLY | O_CLOEXEC)
         let start = ContinuousClock.now
         while flock(folder, LOCK_EX | LOCK_NB) != 0 {
             if isListening { return false }
             if ContinuousClock.now - start > .seconds(10) {
-                throw CommandError("can't lock \(Loom.folder.path): \(String(cString: strerror(errno)))")
+                throw CommandError("can't lock \(Loom.home.path): \(String(cString: strerror(errno)))")
             }
             try await Task.sleep(for: .milliseconds(20))
         }

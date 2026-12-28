@@ -27,7 +27,7 @@ struct Dashboard: Sendable {
             ("URL", url),
             ("Open to", options.isPrivate ? "this Mac only" : "the whole network, no password"),
             ("Context", "\(options.contextLimit) tokens"),
-            ("Cache", "\(options.cacheGigabytes) GB at most, in ~/loom/cache"),
+            ("Cache", "\(options.cacheGigabytes) GB at most, in \(Loom.folderName)/cache"),
             ("Memory", memoryInUse().formatted(.byteCount(style: .memory))),
             ("Requests", "\(status.total), \(status.open) at work"),
             ("Now", status.activity.description),

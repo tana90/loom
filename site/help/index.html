@@ -43,6 +43,7 @@
         <li><a href="#asks">When it asks you</a></li>
         <li><a href="#long">Long work</a></li>
         <li><a href="#files">Your files</a></li>
+        <li><a href="#disk">On another disk</a></li>
         <li><a href="#skills">Skills</a></li>
         <li><a href="#serve">Other programs</a></li>
         <li><a href="#models">Models</a></li>
@@ -55,12 +56,19 @@
     <main>
       <section id="start">
         <h2>Start</h2>
-        <p>loom needs a model. This one fits a Mac with 16 GB of memory and takes about 6 GB of disk. If the
+        <p>You type each of these lines into Terminal and press enter. First loom makes a folder for all that it
+          keeps. It is named loom and is in your home folder. If this Mac has little room, see
+          <a href="#disk">On another disk</a>.</p>
+<pre>loom init</pre>
+        <p>Then loom needs a model. This one fits a Mac with 16 GB of memory and takes about 6 GB of disk. If the
           download breaks off, the same command goes on from there.</p>
 <pre>loom pull Qwen3.5-9B-MLX-4bit</pre>
         <p>Then go to a folder and start loom in it.</p>
 <pre>cd ~/Documents
 loom agent</pre>
+        <p>Or name the folder right away. Instead of typing where it is, you can type <code>loom</code> and a space,
+          and then drag the folder from the Finder into the window.</p>
+<pre>loom ~/Documents</pre>
         <p>The model loads in a few seconds and stays in memory until you leave with <code>/quit</code>.</p>
         <p>You can open as many looms as you like, each in a terminal window of its own. They all use the model that
           the first one has loaded, so the others start at once and take no more memory for it. When several work at
@@ -149,7 +157,8 @@ loom agent</pre>
 
       <section id="files">
         <h2>Your files</h2>
-        <p>Everything is in <code>~/loom</code>. The first three are yours to change, and loom reads them when it
+        <p>Everything is in the folder loom in your home folder, which is written <code>~/loom</code>, or on
+          <a href="#disk">another disk</a> if you chose one. The first three are yours to change, and loom reads them when it
           starts.</p>
         <dl class="pairs">
           <div><dt><code>AGENTS.md</code></dt><dd>Who the agent is and how it should work. Write here who you are
@@ -177,6 +186,28 @@ loom agent</pre>
             take more memory.</dd></div>
           <div><dt><code>host</code>, <code>port</code></dt><dd>Where <code>loom serve</code> listens.</dd></div>
         </dl>
+      </section>
+
+      <section id="disk">
+        <h2>On another disk</h2>
+        <p>Models are large. loom can keep them, with everything else, on an external disk:</p>
+        <ol>
+          <li>Connect the disk.</li>
+          <li>In Terminal, type <code>loom init</code> and a space. Don't press enter yet.</li>
+          <li>Drag the disk from the Finder into the Terminal window. Its name appears after what you typed.</li>
+          <li>Press enter. loom makes a folder named loom on that disk and uses it from now on.</li>
+        </ol>
+        <p>The line then looks like this:</p>
+<pre>loom init /Volumes/MyDisk</pre>
+        <p><strong>If you have used loom before,</strong> it doesn't move anything. To bring along your models and
+          conversations, close loom. Then copy the folder loom from your home folder to the disk with the Finder, and
+          only after that do the four steps. loom finds the copy and changes nothing in it. Delete the models in
+          the old folder once all works.</p>
+        <p><strong>From then on,</strong> connect the disk before you start loom, and leave it connected while loom
+          works. If it isn't there, loom tells you, and nothing is lost. A model starts more slowly from a slow
+          disk. A small folder <code>~/loom</code> stays on the Mac, because loom needs it to find the disk.</p>
+        <p><strong>To go back</strong> to the folder on your Mac:</p>
+<pre>loom init ~/loom</pre>
       </section>
 
       <section id="skills">
@@ -240,6 +271,9 @@ loom agent /Volumes/Disk/Qwen3.5-9B-MLX-4bit</pre>
         <dl class="pairs">
           <div><dt>command not found: loom</dt><dd>Open a new Terminal window. If that doesn't help, start it as
             <code>~/loom/bin/loom</code>.</dd></div>
+          <div><dt>not set up yet</dt><dd>Type <code>loom init</code> once. See <a href="#start">Start</a>.</dd></div>
+          <div><dt>can't find … where your models and conversations are</dt><dd>Connect the disk that you gave to
+            loom, and try again. See <a href="#disk">On another disk</a>.</dd></div>
           <div><dt>needs about 10 GB of memory</dt><dd>Close large programs and try again. Or take a smaller
             model.</dd></div>
           <div><dt>unfinished, pull it again</dt><dd>The download broke off. Run the same <code>loom pull</code>
@@ -264,7 +298,7 @@ loom agent /Volumes/Disk/Qwen3.5-9B-MLX-4bit</pre>
         <p><code>loom --version</code> shows which one you have, and the end of this page which one is the latest.
           A loom from before 1.1 doesn't know these two yet. The command that installed it updates it too:</p>
 <pre>curl -fsSL @ADDRESS@/install.sh | sh</pre>
-        <p>To remove loom, delete the folder <code>~/loom</code> and the line with <code>loom/bin</code> in
+        <p>To remove loom, delete the folder <code>~/loom</code>, the folder loom on another disk if you chose one, and the line with <code>loom/bin</code> in
           <code>~/.zprofile</code>.</p>
       </section>
     </main>

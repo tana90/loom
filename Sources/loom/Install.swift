@@ -1,10 +1,15 @@
 import Foundation
 
-/// `loom install`: puts settings and a few skills for everybody in ~/loom, to be changed as one likes. What
-/// is there already stays as it is.
+/// `loom init`: makes the folder where loom keeps everything, and puts settings and a few skills for
+/// everybody in it, to be changed as one likes. What is there already stays as it is.
 enum Install {
     static func run(_ arguments: ArraySlice<String>) throws {
-        guard arguments.isEmpty else { throw UsageError(message: "install needs nothing else") }
+        guard arguments.count < 2 else {
+            throw UsageError(message: "init takes one folder. Put quotes around one with spaces in its name")
+        }
+        // Loom.folder is found only once, so nothing may ask for it before this.
+        if let path = arguments.first { try choose(path) }
+        guard Loom.folder != Loom.link || Loom.folder.isFolder else { throw Loom.missingFolder }
         let files = [("config.json", Options.settings), ("AGENTS.md", character)] + skills
         // A skill is all of its folder. The user may have one of their own with the same name.
         let things = files.map { file, _ in file.split(separator: "/").prefix(2).joined(separator: "/") }
@@ -13,15 +18,48 @@ enum Install {
             _ = try Loom.text(of: file, orNew: text)
         }
         let names = things.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        print("loom keeps everything in \(Loom.folderName)")
         let lists = [
-            ("new in ~/loom, and yours to change:", names.filter { !old.contains($0) }),
-            ("already in ~/loom, and left as it was:", names.filter(old.contains)),
+            ("new there, and yours to change:", names.filter { !old.contains($0) }),
+            ("already there, and left as it was:", names.filter(old.contains)),
         ]
         for (title, names) in lists where !names.isEmpty {
             print(([title] + names).joined(separator: "\n  "))
         }
-        // Then this tells how to get one.
-        if try Models.names().isEmpty { print(try Models.list()) }
+        print(
+            try Models.names().isEmpty
+                ? "\nNow get a model, about 6 GB, only once:\n  loom pull Qwen3.5-9B-MLX-4bit"
+                : "\nYou have a model already. Start it with:\n  loom agent")
+    }
+
+    /// Has loom keep everything in a folder named loom at `path` from now on.
+    private static func choose(_ path: String) throws {
+        guard ProcessInfo.processInfo.environment["LOOM_HOME"] == nil else {
+            throw CommandError("the variable LOOM_HOME names a folder already, and it goes first")
+        }
+        let old = Loom.chosenFolder ?? Loom.home
+        var new = URL(filePath: (path as NSString).expandingTildeInPath, directoryHint: .isDirectory)
+            .resolvingSymlinksInPath()
+        // Who names a disk or their documents doesn't want the things of loom between their own.
+        if new.lastPathComponent.lowercased() != "loom", !Loom.isSetUp(new) { new.append(path: "loom") }
+        let parent = new.deletingLastPathComponent()
+        guard parent.isFolder else {
+            throw CommandError(
+                "there is no folder \(parent.path). If it is on another disk, connect that first")
+        }
+        for folder in [new, Loom.home] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        // Unlike removeItem, this can never delete a folder with something in it.
+        guard unlink(Loom.link.path) == 0 || errno == ENOENT else {
+            throw CommandError("can't change \(Loom.link.path): \(String(cString: strerror(errno)))")
+        }
+        if new.path != Loom.home.resolvingSymlinksInPath().path {
+            try FileManager.default.createSymbolicLink(at: Loom.link, withDestinationURL: new)
+        }
+        if old.path != new.path, Loom.isSetUp(old) {
+            print("What loom has kept until now stays in \(old.path). It isn't moved or deleted.")
+        }
     }
 
     /// `loom update`: goes on as the website's script, which puts the latest loom in ~/loom/bin.

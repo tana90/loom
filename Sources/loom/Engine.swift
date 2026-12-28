@@ -273,7 +273,7 @@ actor Engine {
             // Of one that gave way to another meanwhile, all was saved then.
             if model === self.model { try model.save(tokens) }
         } catch {
-            throw CommandError("~/loom/cache can't be used: \(describe(error))")
+            throw CommandError("\(Loom.folderName)/cache can't be used: \(describe(error))")
         }
     }
 }

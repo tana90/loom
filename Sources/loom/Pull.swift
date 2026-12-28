@@ -77,7 +77,7 @@ struct Pull {
                 }
             }
         }
-        log("ready, start it with: loom serve \(startName)")
+        log("ready, start it with: loom agent \(startName)")
     }
 
     private func part(

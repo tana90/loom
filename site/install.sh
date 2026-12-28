@@ -34,7 +34,6 @@ main() {
         echo "Updated to $("$bin/loom" --version). Close the ones that are open and start them again."
         return
     fi
-    "$bin/loom" install >/dev/null
 
     path='export PATH="$HOME/loom/bin:$PATH"'
     other=$(command -v loom || true)
@@ -48,9 +47,16 @@ main() {
     fi
     cat <<'END'
 
-loom is in ~/loom. Open a new Terminal window and type:
-  loom pull Qwen3.5-9B-MLX-4bit    to get a model, about 6 GB
-  loom agent                       to start it in the folder you are in
+loom is installed. Open a new Terminal window. Type these lines there one after
+the other, and press enter after each:
+
+  loom init                        makes a folder for all that loom keeps
+  loom pull Qwen3.5-9B-MLX-4bit    gets a model, about 6 GB, only once
+  loom agent                       starts it
+
+Is there little room on this Mac? Then keep it all on another disk. For the
+first line, type loom init and a space, drag the disk from the Finder into
+the window, and press enter.
 END
 }
 

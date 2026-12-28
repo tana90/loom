@@ -37,7 +37,7 @@ The whole program is one Swift executable target (`Package.swift`, swift-tools-v
 
 ## What it keeps on disk, and in which format
 
-Everything lives under `~/loom`:
+Everything lives under `~/loom`, or under the folder that the user gave to `loom init`, to which the link `~/loom/folder` leads (`Loom.link`). The variable `LOOM_HOME` goes before both, to use another one only for once (`Loom.folder`). Only the engine's socket, log and lock always stay in `~/loom` (`Loom.home`), because a disk in ExFAT can't have a socket, and so does the program itself, which `install.sh` puts in `~/loom/bin`. Before its work `Loom.checkFolder` stops with the first steps when nothing is set up, and says so when the disk isn't connected, so that nobody thinks everything is lost. The user reads the real place (`Loom.folderName`), and the model the one through the link (`Loom.folderPath`), also where a skill says `~/loom`.
 
 - `config.json` — settings, read by `Options.swift` and turned into `--name value` arguments placed *before* the real ones, so the command line wins.
 - `AGENTS.md` — who the agent is and how it should work, in the user's words; created with default text if missing. loom's own rules are in `Agent.swift`.
@@ -66,7 +66,7 @@ Each section describes a file under `Sources/loom/`. Long ones were read in two 
 
 ### Loom.swift
 
-The program's entry point and terminal plumbing. `Loom` is an `@main enum` that keeps every file it writes under `~/loom` (`folder`), and `main()` dispatches on the first argument to `agent`, `install`, `list`, `pull`, `serve` or `update`. Without one it shows the help, and `--version` shows `version`, which is raised by hand for each release. `engine` is only for loom itself: it is the process that has the model (`EngineHost`). `join(_:isForAgent:)` makes the options and the `SharedEngine` for an agent or a server. `text(of:orNew:)` creates a file in the folder with default text if it is missing, then returns its contents.
+The program's entry point and terminal plumbing. `Loom` is an `@main enum` that keeps every file it writes under `~/loom` (`folder`), and `main()` dispatches on the first argument to `agent`, `init`, `list`, `pull`, `serve` or `update`. Anything else has to be a folder, in which the agent then starts. Without an argument it shows the help, and the first steps if loom isn't set up yet, and `--version` shows `version`, which is raised by hand for each release. `engine` is only for loom itself: it is the process that has the model (`EngineHost`). `join(_:isForAgent:)` makes the options and the `SharedEngine` for an agent or a server. `text(of:orNew:)` creates a file in the folder with default text if it is missing, then returns its contents.
 
 - Output goes to standard error only, through `log`, `showPanel` and `hidePanel`, which share a `Mutex`-guarded `panel` string; the panel is erased with `\u{1B}[J` and the cursor returns via `\u{1B}[<n>A`, so wrapping is switched off (`\u{1B}[?7l`) while it is drawn.
 - Exit codes: `quick_exit(0)` after `agent` and `engine` (a plain exit would take MLX's locks away from a model still reading), `quick_exit(130)` on `CancellationError` or a second Ctrl-C, `quick_exit(1)` otherwise.
@@ -317,13 +317,12 @@ Turns the command line and `~/loom/config.json` into one `Options` value: the mo
 
 ### Install.swift
 
-`loom install` writes settings and skills into `~/loom` and changes nothing that is already there. `Install.run` builds a list of `(path, text)` pairs — `config.json` from `Options.settings`, `AGENTS.md` from `character`, and every entry of the private `skills` array — reduces each path to its first two components to name the thing on disk, and skips any of those folders that already exists.
+`loom init [folder]` makes the folder where loom keeps everything, writes settings and skills into it, and changes nothing that is already there. With a path, `choose` has the link `~/loom/folder` lead to a folder named `loom` there, or to the path itself if it is named so or has the things of loom already. Without one it stays with the folder in use. The link takes the place of a setting, and its own path has no spaces, which the names of disks often have and models forget to quote. Nothing is moved. `Install.run` builds a list of `(path, text)` pairs — `config.json` from `Options.settings`, `AGENTS.md` from `character`, and every entry of the private `skills` array — reduces each path to its first two components to name the thing on disk, and skips any of those folders that already exists.
 
-- It then prints two lists: "new in ~/loom, and yours to change" and "already in ~/loom, and left as it was".
-- Afterwards, if `Models.names()` is empty, it prints `Models.list()`, which is how to get one.
+- It then prints where that is, two lists, "new there, and yours to change" and "already there, and left as it was", and what to type next: `loom pull` without a model, otherwise `loom agent`.
+- `Loom.folder` is found only once, so `choose` has to come before anything that asks for it.
 - `character` is what `AGENTS.md` says until the user changes it, and `skills` holds nine files across `document`, `measure`, `research`, `review` and `routes`.
 - The texts of the skills are in this file, so to change what new users get means to edit it. What is in `~/loom` already stays as it is.
-- `Install.run` takes no arguments at all; anything else throws "install needs nothing else".
 - `loom update` is `Install.update`: the process goes on as `sh` with the website's `install.sh`, which puts the latest loom in `~/loom/bin`, or says that it is there already. The script's checksum finds a damaged download, but it comes from the same website, so it doesn't protect from somebody who controls that.
 
 ### Dashboard.swift

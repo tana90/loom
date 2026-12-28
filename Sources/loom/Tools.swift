@@ -1126,7 +1126,9 @@ final class Tools {
         guard let skill = skills.first(where: { $0.name == choice.name }) else {
             throw CommandError("there is no such skill")
         }
+        // The skills that come with loom name their files as in ~/loom.
         return try String(contentsOf: skill.file, encoding: .utf8)
+            .replacing("~/loom/", with: "\(Loom.folderPath)/")
             + "\n[Its files are in \(skill.file.deletingLastPathComponent().path), so use their full paths.]"
     }
 
