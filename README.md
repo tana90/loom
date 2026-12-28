@@ -49,6 +49,7 @@ loom agent                          # talk to it, and let it work in this folder
 loom ~/Documents                    # the same, from anywhere
 loom agent -p "Sum up report.pdf"   # one request, for scripts
 loom serve                          # for other programs, at http://127.0.0.1:5666/v1
+loom where                          # show the folder with all that it keeps
 loom update                         # get the latest one
 loom reskill                        # put back the skills that come with it
 loom                                # shows all commands and options

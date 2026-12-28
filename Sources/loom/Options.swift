@@ -14,6 +14,7 @@ struct Options: Sendable {
                loom <folder> [options]        the same, in that folder
                loom serve [model] [options]   start a model for other programs
                loom list                      show the models that you have
+               loom where                     show the folder with all that loom keeps
                loom update                    get the latest loom; settings, models and the rest stay
                loom reskill                   put back the skills that come with loom; your own stay
                loom --version                 show which loom this is
