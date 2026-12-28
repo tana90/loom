@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>loom</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A local AI model for your Mac, in a single program.">
+<!-- Take this line out when search engines may find the page. -->
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="style.css?@SUM@">
+</head>
+<body>
+
+<header class="band hero">
+  <div class="in">
+    <div>
+      <h1>loom</h1>
+      <p class="lead">A local AI model for your Mac, in a single program. Ask it something, let it work in
+        your folders, or connect your own tools to it.</p>
+      <div class="command">
+        <code id="command">curl -fsSL @ADDRESS@/install.sh | sh</code>
+        <button id="copy" type="button">Copy</button>
+      </div>
+      <p class="small">Paste it into Terminal. Needs Apple silicon, macOS 26 and 16 GB of memory.
+        You can <a href="install.txt">read the script</a> first.</p>
+    </div>
+    <figure>
+      <svg aria-hidden="true">
+        <defs>
+          <pattern id="warp" width="36" height="36" patternUnits="userSpaceOnUse">
+            <rect x="3" width="12" height="36" fill="#7a3f45"/><rect x="21" width="12" height="36" fill="#94504a"/>
+            <rect x="12" width="3" height="36" fill="#5f2f3a"/><rect x="30" width="3" height="36" fill="#733c40"/>
+          </pattern>
+          <pattern id="weft" width="36" height="36" patternUnits="userSpaceOnUse">
+            <rect y="3" width="18" height="12" fill="#d7875f"/><rect y="12" width="18" height="3" fill="#b0694a"/>
+            <rect x="18" y="21" width="18" height="12" fill="#e9b8a6"/><rect x="18" y="30" width="18" height="3" fill="#c79482"/>
+          </pattern>
+        </defs>
+        <rect width="100%" height="100%" fill="url(#warp)"/>
+        <rect y="42%" width="100%" height="58%" fill="url(#weft)"/>
+      </svg>
+<pre><u> › What is in here? Does it build?</u>
+<b>● </b>$ ls &amp;&amp; swift build
+<i>  ⎿  Package.swift  Sources
+     Build complete! (3.12s)</i>
+
+<b>● </b>A Swift package with one program,
+  hello. It builds without warnings.
+
+<i>╭──────────────────────────────────────╮
+│ <b>› </b>                                   │
+╰──────────────────────────────────────╯</i>
+<b> ~/hello</b><i> · auto · Qwen3.5-9B</i></pre>
+    </figure>
+  </div>
+</header>
+
+<main>
+  <section class="band">
+    <div class="in">
+      <h2>Then, in a new Terminal window</h2>
+      <dl>
+        <div><dt><code>loom pull Qwen3.5-9B-MLX-4bit</code></dt>
+          <dd>Gets a model, once. It takes about 6 GB of disk.</dd></div>
+        <div><dt><code>loom agent</code></dt>
+          <dd>Starts it in the folder you are in. It reads and writes files, runs commands, searches the web,
+            and asks you first when something looks dangerous.</dd></div>
+        <div><dt><code>loom serve</code></dt>
+          <dd>Lets other programs use the model as they use OpenAI's, at http://127.0.0.1:5666/v1.</dd></div>
+      </dl>
+      <p class="more"><a href="help/">How to use it, step by step</a></p>
+    </div>
+  </section>
+
+  <section class="band facts">
+    <div class="in">
+      <h2>Good to know</h2>
+      <ul>
+        <li><strong>The model runs on your Mac</strong> Only what it looks up on the web goes out. The model
+          itself comes from Hugging Face.</li>
+        <li><strong>It can be wrong</strong> Also about what is dangerous. Keep a backup of what matters, or
+          press shift-tab in the agent to be asked before every change.</li>
+        <li><strong>Everything is in ~/loom</strong> Settings, skills, conversations and models. To remove
+          loom, delete that folder and its line in <code>~/.zprofile</code>.</li>
+        <li><strong>How to update</strong> Run the first command again. What you have changed stays.</li>
+        <li><strong>How to get it by hand</strong> <a href="loom.tar.gz">loom.tar.gz</a>, @SIZE@ MB. When it
+          comes from a browser, macOS blocks loom until you unpack it in Terminal and run
+          <code>xattr -d com.apple.quarantine loom</code>.</li>
+        <li><strong>SHA-256 of that file</strong> <code class="sum">@SUM@</code></li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<footer><div class="in">Made on @DATE@ with MLX and Swift Transformers. Their licences are in the archive.</div></footer>
+
+<script>
+{
+  const button = document.getElementById("copy");
+  button.addEventListener("click", async () => {
+    const command = document.getElementById("command");
+    try {
+      await navigator.clipboard.writeText(command.textContent);
+      button.textContent = "Copied";
+    } catch {
+      getSelection().selectAllChildren(command);
+      button.textContent = "Press ⌘C";
+    }
+    setTimeout(() => { button.textContent = "Copy"; }, 2000);
+  });
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>loom help</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="How to use loom, from the first model to skills of your own.">
+<!-- Take this line out when search engines may find the page. -->
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="../style.css?@SUM@">
+</head>
+<body>
+
+<header class="hero">
+  <div class="band top">
+    <div class="in">
+      <a href="../">loom</a>
+      <h1>Help</h1>
+      <p class="lead">How to use loom, from the first model to skills of your own.</p>
+    </div>
+  </div>
+  <svg class="cloth" aria-hidden="true">
+    <defs>
+      <pattern id="cloth" width="36" height="36" patternUnits="userSpaceOnUse">
+        <rect x="3" width="12" height="36" fill="#7a3f45"/><rect x="21" width="12" height="36" fill="#94504a"/>
+        <rect x="12" width="3" height="36" fill="#5f2f3a"/><rect x="30" width="3" height="36" fill="#733c40"/>
+        <rect y="3" width="18" height="12" fill="#d7875f"/><rect y="12" width="18" height="3" fill="#b0694a"/>
+        <rect x="18" y="21" width="18" height="12" fill="#e9b8a6"/><rect x="18" y="30" width="18" height="3" fill="#c79482"/>
+      </pattern>
+    </defs>
+    <rect width="100%" height="72" fill="url(#cloth)"/>
+  </svg>
+</header>
+
+<div class="band">
+  <div class="in help">
+    <nav aria-label="On this page">
+      <ul>
+        <li><a href="#start">Start</a></li>
+        <li><a href="#ask">What you can ask</a></li>
+        <li><a href="#keys">Keys</a></li>
+        <li><a href="#commands">Commands</a></li>
+        <li><a href="#asks">When it asks you</a></li>
+        <li><a href="#long">Long work</a></li>
+        <li><a href="#files">Your files</a></li>
+        <li><a href="#skills">Skills</a></li>
+        <li><a href="#serve">Other programs</a></li>
+        <li><a href="#models">Models</a></li>
+        <li><a href="#scripts">In scripts</a></li>
+        <li><a href="#wrong">When something is wrong</a></li>
+        <li><a href="#update">Update and remove</a></li>
+      </ul>
+    </nav>
+
+    <main>
+      <section id="start">
+        <h2>Start</h2>
+        <p>loom needs a model. This one fits a Mac with 16 GB of memory and takes about 6 GB of disk. If the
+          download breaks off, the same command goes on from there.</p>
+<pre>loom pull Qwen3.5-9B-MLX-4bit</pre>
+        <p>Then go to a folder and start loom in it.</p>
+<pre>cd ~/Documents
+loom agent</pre>
+        <p>The model loads in a few seconds and stays in memory until you leave with <code>/quit</code>.</p>
+        <p>You can open as many looms as you like, each in a terminal window of its own. They all use the model that
+          the first one has loaded, so the others start at once and take no more memory for it. When several work at
+          the same time, they share its speed. The model leaves the memory when you close the last one.</p>
+      </section>
+
+      <section id="ask">
+        <h2>What you can ask</h2>
+        <p>It reads text, PDFs, Word documents and pictures, writes files, runs commands and searches the web.
+          Write in your own language, for example:</p>
+        <ul>
+          <li>What is in this folder?</li>
+          <li>Sum up contract.pdf in five lines.</li>
+          <li>Why doesn't this project build? Fix it.</li>
+          <li>What does this screenshot say?</li>
+          <li>Research heat pumps for an old house, with sources.</li>
+          <li>What did we do yesterday with the report?</li>
+        </ul>
+        <p>To name a file, drag it into the window, or type @ and the beginning of its name.</p>
+      </section>
+
+      <section id="keys">
+        <h2>Keys</h2>
+        <dl class="pairs">
+          <div><dt>enter</dt><dd>Sends what you wrote. At a question it means yes.</dd></div>
+          <div><dt>ctrl-J</dt><dd>Starts a new line.</dd></div>
+          <div><dt>esc</dt><dd>Stops the work.</dd></div>
+          <div><dt>shift-tab</dt><dd>Goes from auto to manual and back. See
+            <a href="#asks">When it asks you</a>.</dd></div>
+          <div><dt>ctrl-S</dt><dd>While loom works, sends your message at once instead of after its next step.
+            Otherwise puts aside what you are writing, and brings it back.</dd></div>
+          <div><dt>↑ ↓</dt><dd>Bring back what you wrote earlier.</dd></div>
+          <div><dt>fn-↑ fn-↓</dt><dd>Scroll by a page. The trackpad works too.</dd></div>
+          <div><dt>mouse</dt><dd>What you select is copied. A click on ▸ shows what the model thought.</dd></div>
+          <div><dt>ctrl-C, twice</dt><dd>Leaves.</dd></div>
+        </dl>
+      </section>
+
+      <section id="commands">
+        <h2>Commands</h2>
+        <p>Type / to see them all.</p>
+        <dl class="pairs">
+          <div><dt><code>/new</code></dt><dd>Starts another conversation.</dd></div>
+          <div><dt><code>/resume</code></dt><dd>Goes on with an earlier one.</dd></div>
+          <div><dt><code>/rename</code></dt><dd>Gives this one a name of up to 24 characters.</dd></div>
+          <div><dt><code>/delete</code></dt><dd>Moves an earlier one to the Trash.</dd></div>
+          <div><dt><code>/cd</code></dt><dd>Works in another folder.</dd></div>
+          <div><dt><code>/model</code></dt><dd>Goes on with another model in the same conversation. Other open
+            looms change with it.</dd></div>
+          <div><dt><code>/undo</code></dt><dd>Takes back what the last request changed in files, until you leave.
+            What commands did stays.</dd></div>
+          <div><dt><code>/compact</code></dt><dd>Shortens the conversation to a summary. When the context is full,
+            that happens by itself.</dd></div>
+          <div><dt><code>/think</code></dt><dd>Turns the reasoning before each step off or on. Without it loom is
+            faster and makes more mistakes.</dd></div>
+          <div><dt><code>/help</code></dt><dd>Shows the keys.</dd></div>
+          <div><dt><code>/quit</code></dt><dd>Leaves.</dd></div>
+        </dl>
+      </section>
+
+      <section id="asks">
+        <h2>When it asks you</h2>
+        <p>loom starts in auto. There it asks only before something that may be dangerous, such as deleting,
+          replacing, installing or sending, and before it saves a file outside the folder. In manual it asks
+          before every file and command that changes something. Reading never needs a yes, and neither does what it
+          writes in its own scratchpad.</p>
+        <p>At a question, enter is yes and n is no. Or write what it should do instead.</p>
+        <p>When only you can decide, it lets you choose. Take an answer with ↑ ↓ or its letter, then enter, or
+          write one of your own.</p>
+        <p>The model itself judges what is dangerous, and now and then it is wrong. Keep a backup of what
+          matters, with Time Machine or git.</p>
+      </section>
+
+      <section id="long">
+        <h2>Long work</h2>
+        <p>Ask for the same thing to be done with all files of a folder, such as a review or a translation. Each
+          part then goes to a helper that starts with an empty memory. This can take hours. Your Mac stays awake
+          meanwhile, as long as its lid is open.</p>
+        <p>You can write at any time. A question gets its answer between two steps, and an order such as “leave
+          out the tests” changes the work.</p>
+        <p>Esc stops it. Ask it to go on, also another day after <code>/resume</code>, and it keeps what is
+          already done.</p>
+      </section>
+
+      <section id="files">
+        <h2>Your files</h2>
+        <p>Everything is in <code>~/loom</code>. The first three are yours to change, and loom reads them when it
+          starts.</p>
+        <dl class="pairs">
+          <div><dt><code>AGENTS.md</code></dt><dd>Who the agent is and how it should work. Write here who you are
+            and what you like.</dd></div>
+          <div><dt><code>skills</code></dt><dd>Instructions for a kind of work. See <a href="#skills">Skills</a>.</dd></div>
+          <div><dt><code>config.json</code></dt><dd>Settings, below.</dd></div>
+          <div><dt><code>sessions</code></dt><dd>Your conversations.</dd></div>
+          <div><dt><code>answers</code></dt><dd>What the helpers found in long work.</dd></div>
+          <div><dt><code>scratchpad</code></dt><dd>What loom makes for itself, such as scripts. You can always delete it.</dd></div>
+          <div><dt><code>models</code></dt><dd>The models.</dd></div>
+          <div><dt><code>cache</code></dt><dd>What the model has read, to go on faster, and long
+            outputs of commands, for a week. You can always delete it.</dd></div>
+        </dl>
+        <p>An <code>AGENTS.md</code> or <code>CLAUDE.md</code> in the folder where loom works counts too.</p>
+        <p>The settings, as they are at first:</p>
+<pre>{
+  "cache": 3,
+  "context": 65536,
+  "host": "127.0.0.1",
+  "port": 5666
+}</pre>
+        <dl class="pairs">
+          <div><dt><code>cache</code></dt><dd>GB of disk for what the models have read. 0 for none.</dd></div>
+          <div><dt><code>context</code></dt><dd>Tokens that the model can keep in mind, with its reply. More of them
+            take more memory.</dd></div>
+          <div><dt><code>host</code>, <code>port</code></dt><dd>Where <code>loom serve</code> listens.</dd></div>
+        </dl>
+      </section>
+
+      <section id="skills">
+        <h2>Skills</h2>
+        <p>A skill tells loom how you want a certain kind of work done. There are five from the start: review and
+          document for code, research on the web, measure for pictures, and routes for public transport. This would
+          be one of your own, in <code>~/loom/skills/minutes/SKILL.md</code>:</p>
+<pre>---
+name: minutes
+description: Writing the minutes of a meeting from notes.
+---
+1. Begin with the decisions, one line each: what, who, until when.
+2. Then the open questions.
+3. Leave out who said what.</pre>
+        <p>loom chooses a skill by its description, so say there what work it is for. You can also ask for one:
+          “Make a skill for the minutes of our meetings.” It counts from the next start.</p>
+      </section>
+
+      <section id="serve">
+        <h2>Other programs</h2>
+<pre>loom serve</pre>
+        <p>This lets programs that can use a server like OpenAI's use the model on your Mac. In their settings,
+          enter:</p>
+        <dl class="pairs">
+          <div><dt>Address</dt><dd><code>http://127.0.0.1:5666/v1</code></dd></div>
+          <div><dt>Key</dt><dd>Anything. loom doesn't look at it.</dd></div>
+          <div><dt>Model</dt><dd>The name that <code>loom list</code> shows.</dd></div>
+        </dl>
+        <p>It shares the model with the looms that are open. It takes chat completions with streaming, tools and
+          pictures. There are no embeddings and no JSON mode.</p>
+        <p>For other computers at home, start it with <code>loom serve --host 0.0.0.0</code>. There is no password,
+          so don't do that in a network that you don't trust.</p>
+      </section>
+
+      <section id="models">
+        <h2>Models</h2>
+        <dl class="pairs">
+          <div><dt>Qwen3.5-9B-MLX-4bit</dt><dd>For 16 GB of memory. Takes 6 GB of disk.</dd></div>
+          <div><dt>Qwen4-35B-A3B-4bit</dt><dd>For 36 GB of memory or more. Takes 32 GB of disk. Clearly better at
+            code and long work.</dd></div>
+        </dl>
+        <p>Both see pictures. Others from Hugging Face may work too, if they are in MLX format:
+          <code>loom pull &lt;owner&gt;/&lt;model&gt;</code>.</p>
+        <p><code>loom list</code> shows what you have. With more than one, a part of the name is enough to choose:</p>
+<pre>loom agent 35b</pre>
+        <p>As long as a loom is open, the ones that you start use its model. <code>/model</code> changes it for all
+          of them.</p>
+        <p>A model can also be on another disk, or on a network share such as smb://server/share:</p>
+<pre>loom pull Qwen3.5-9B-MLX-4bit /Volumes/Disk
+loom agent /Volumes/Disk/Qwen3.5-9B-MLX-4bit</pre>
+      </section>
+
+      <section id="scripts">
+        <h2>In scripts</h2>
+<pre>loom agent -p "Which test fails, and why?" &lt; test.log</pre>
+        <p>loom answers and leaves. When it would have to ask you something, it stops instead.</p>
+      </section>
+
+      <section id="wrong">
+        <h2>When something is wrong</h2>
+        <dl class="pairs">
+          <div><dt>command not found: loom</dt><dd>Open a new Terminal window. If that doesn't help, start it as
+            <code>~/loom/bin/loom</code>.</dd></div>
+          <div><dt>needs about 10 GB of memory</dt><dd>Close large programs and try again. Or take a smaller
+            model.</dd></div>
+          <div><dt>unfinished, pull it again</dt><dd>The download broke off. Run the same <code>loom pull</code>
+            once more.</dd></div>
+          <div><dt>The GPU failed</dt><dd>Other programs have taken the memory. Close some of them, loom goes on by
+            itself.</dd></div>
+          <div><dt>The engine ended</dt><dd>The program with the model broke off. loom starts it again by itself. If
+            that happens often, <code>~/loom/cache/engine.log</code> says why.</dd></div>
+          <div><dt>cannot listen on 127.0.0.1:5666</dt><dd>Another program uses that port, most likely another
+            loom. Take a different one: <code>loom serve --port 5667</code>.</dd></div>
+          <div><dt>It is slow</dt><dd>In Low Power Mode the model writes at about half its speed. The switch is in
+            System Settings, under Battery.</dd></div>
+          <div><dt>It does the wrong thing</dt><dd>Press esc and say what you want instead. <code>/undo</code> takes
+            back the files.</dd></div>
+        </dl>
+      </section>
+
+      <section id="update">
+        <h2>Update and remove</h2>
+        <p>The command that installed loom also updates it. Your settings, conversations and models stay.</p>
+<pre>curl -fsSL @ADDRESS@/install.sh | sh</pre>
+        <p>To remove loom, delete the folder <code>~/loom</code> and the line with <code>loom/bin</code> in
+          <code>~/.zprofile</code>.</p>
+      </section>
+    </main>
+  </div>
+</div>
+
+<footer><div class="in">For the loom of @DATE@.</div></footer>
+
+</body>
+</html>

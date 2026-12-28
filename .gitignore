@@ -1,0 +1,7 @@
+.DS_Store
+/.build
+/.swiftpm
+/bin
+/dist
+# Has the name and the folders of a server.
+/publish.sh

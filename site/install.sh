@@ -1,0 +1,53 @@
+#!/bin/sh
+# Installs loom in ~/loom, or brings it up to date. What you have changed there stays as it is.
+#   curl -fsSL @ADDRESS@/install.sh | sh
+set -eu
+
+fail() {
+    echo "loom: $1" >&2
+    exit 1
+}
+
+# In a function, so that nothing runs when the download of this script breaks off in the middle.
+main() {
+    [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] || fail "it needs a Mac with Apple silicon"
+    [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ] || fail "it needs macOS 26 or newer"
+    memory=$(($(sysctl -n hw.memsize) / 1024 / 1024 / 1024))
+    [ "$memory" -ge 16 ] || echo "This Mac has $memory GB of memory, and the model below needs 16."
+
+    bin="$HOME/loom/bin"
+    [ -e "$bin/loom" ] && update=yes || update=
+    mkdir -p "$bin"
+    new=$(mktemp -d "$bin/.new.XXXXXX")
+    trap 'rm -rf "$new"' EXIT
+    echo "Downloading loom ..."
+    curl -fsSL "@ADDRESS@/loom.tar.gz" -o "$new/loom.tar.gz"
+    echo "@SUM@  $new/loom.tar.gz" | shasum -a 256 -c - >/dev/null 2>&1 || fail "the download is damaged, try again"
+    tar xzf "$new/loom.tar.gz" -C "$new"
+    # Moved into place, because macOS kills a program whose file is written over.
+    mv "$new/loom" "$new/LICENSES.txt" "$bin/"
+    if [ -n "$update" ]; then
+        echo "loom is up to date."
+        return
+    fi
+    "$bin/loom" install >/dev/null
+
+    path='export PATH="$HOME/loom/bin:$PATH"'
+    other=$(command -v loom || true)
+    if [ -n "$other" ] && [ "$other" != "$bin/loom" ]; then
+        echo "There is another loom at $other. The new one is $bin/loom."
+    elif [ "${SHELL##*/}" != zsh ]; then
+        echo "Add this line to the settings of your shell: $path"
+    elif ! grep -qsF "$path" "$HOME/.zprofile"; then
+        printf '\n%s\n' "$path" >>"$HOME/.zprofile"
+        echo "Added a line to ~/.zprofile, so that Terminal finds loom."
+    fi
+    cat <<'END'
+
+loom is in ~/loom. Open a new Terminal window and type:
+  loom pull Qwen3.5-9B-MLX-4bit    to get a model, about 6 GB
+  loom agent                       to start it in the folder you are in
+END
+}
+
+main
