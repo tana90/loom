@@ -47,9 +47,7 @@ enum Install {
             throw CommandError(
                 "there is no folder \(parent.path). If it is on another disk, connect that first")
         }
-        for folder in [new, Loom.home] {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        }
+        try FileManager.default.createDirectory(at: new, withIntermediateDirectories: true)
         // Unlike removeItem, this can never delete a folder with something in it.
         guard unlink(Loom.link.path) == 0 || errno == ENOENT else {
             throw CommandError("can't change \(Loom.link.path): \(String(cString: strerror(errno)))")
@@ -65,6 +63,16 @@ enum Install {
     /// `loom update`: goes on as the website's script, which puts the latest loom in ~/loom/bin.
     static func update(_ arguments: ArraySlice<String>) throws {
         guard arguments.isEmpty else { throw UsageError(message: "update needs nothing else") }
+        // The script would put a second loom there, and this one would stay as it is.
+        let program = (Bundle.main.executableURL ?? Loom.home).resolvingSymlinksInPath().path
+        guard program == Loom.home.appending(path: "bin/loom").resolvingSymlinksInPath().path else {
+            throw CommandError(
+                """
+                this loom is \(program), and update only replaces the one in ~/loom/bin.
+                If you built it yourself, build it again. Otherwise install loom anew, as it says on
+                https://mockapp.studio/loom
+                """)
+        }
         // Piped into sh, a download that fails would look like an update that worked.
         let command = """
             script=$(curl -fsSL https://mockapp.studio/loom/install.sh) && exec /bin/sh -c "$script"

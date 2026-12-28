@@ -31,11 +31,19 @@ enum Models {
         let matches = ready.filter {
             text.isEmpty || $0.lastPathComponent.localizedCaseInsensitiveContains(text)
         }
-        guard matches.count == 1 else {
-            let request = text.isEmpty ? "choose one" : "'\(text)' has to match exactly one"
-            throw CommandError("\(request) of these models:\n\(try list())")
-        }
-        return matches[0]
+        if matches.count == 1 { return matches[0] }
+        let problem =
+            if ready.isEmpty {
+                "no model is complete yet"
+            } else if text.isEmpty {
+                """
+                you have more than one model. Write the name of one at the end, such as:
+                  loom agent \(ready[0].lastPathComponent)
+                """
+            } else {
+                matches.isEmpty ? "no model is called '\(text)'" : "'\(text)' fits more than one model"
+            }
+        throw CommandError("\(problem)\n\nThese are there:\n\(try list())")
     }
 
     /// One line for each model, with its size on disk.

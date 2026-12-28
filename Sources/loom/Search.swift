@@ -90,7 +90,8 @@ struct Search: Sendable {
 
     private func collect(in folder: String, rules: [Rule], into files: inout [String]) throws {
         try Task.checkCancellation()
-        let place = folder.isEmpty ? root : root.appending(path: folder)
+        // What is in a folder that is a link can only be listed at its real place.
+        let place = folder.isEmpty ? root.resolvingSymlinksInPath() : root.appending(path: folder)
         let rules = try rules + Self.rules(in: place, called: folder)
         let items = try FileManager.default.contentsOfDirectory(
             at: place, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],

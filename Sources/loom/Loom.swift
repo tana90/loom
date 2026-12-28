@@ -3,11 +3,11 @@ import Synchronization
 
 @main
 enum Loom {
-    /// Always on the Mac's own disk, for what not every other one can hold.
+    /// Where loom keeps everything unless the user chose another folder. Then nothing may be made here.
     static let home = URL.homeDirectory.appending(path: "loom")
     /// Leads to the folder that the user chose with `loom init`, if that isn't `home`. The names of disks
     /// often have spaces, which models forget to quote, and this path has none.
-    static let link = home.appending(path: "folder")
+    static let link = URL.homeDirectory.appending(path: ".loom")
     /// Everything loom writes goes here, in plain sight. It can be deleted at any time. The variable
     /// LOOM_HOME goes first, to use another one only for once.
     static let folder: URL = {
@@ -41,7 +41,7 @@ enum Loom {
         """
 
     /// Raised by hand for each release.
-    static let version = "1.2"
+    static let version = "1.2.1"
 
     /// A file in there that is the user's to change. A missing one gets `text`, to be found there.
     static func text(of name: String, orNew text: String) throws -> String {
@@ -209,7 +209,8 @@ extension URL {
     /// The names of what is in this folder, those of folders with a slash at the end.
     func names(_ options: FileManager.DirectoryEnumerationOptions = []) throws -> [String] {
         try FileManager.default
-            .contentsOfDirectory(at: self, includingPropertiesForKeys: nil, options: options)
+            .contentsOfDirectory(
+                at: resolvingSymlinksInPath(), includingPropertiesForKeys: nil, options: options)
             .map { $0.lastPathComponent + ($0.hasDirectoryPath ? "/" : "") }.sorted()
     }
 

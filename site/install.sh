@@ -45,6 +45,11 @@ main() {
         printf '\n%s\n' "$path" >>"$HOME/.zprofile"
         echo "Added a line to ~/.zprofile, so that Terminal finds loom."
     fi
+    # Somebody may only have lost the program, or have built another one.
+    if "$bin/loom" list >/dev/null 2>&1; then
+        echo "loom is installed, and set up already. Open a new Terminal window and type: loom agent"
+        return
+    fi
     cat <<'END'
 
 loom is installed. Open a new Terminal window. Type these lines there one after

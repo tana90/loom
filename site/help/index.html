@@ -205,7 +205,7 @@ loom agent</pre>
           the old folder once all works.</p>
         <p><strong>From then on,</strong> connect the disk before you start loom, and leave it connected while loom
           works. If it isn't there, loom tells you, and nothing is lost. A model starts more slowly from a slow
-          disk. A small folder <code>~/loom</code> stays on the Mac, because loom needs it to find the disk.</p>
+          disk. In your home folder, the folder loom has only the program in it from now on.</p>
         <p><strong>To go back</strong> to the folder on your Mac:</p>
 <pre>loom init ~/loom</pre>
       </section>
@@ -281,7 +281,7 @@ loom agent /Volumes/Disk/Qwen3.5-9B-MLX-4bit</pre>
           <div><dt>The GPU failed</dt><dd>Other programs have taken the memory. Close some of them, loom goes on by
             itself.</dd></div>
           <div><dt>The engine ended</dt><dd>The program with the model broke off. loom starts it again by itself. If
-            that happens often, <code>~/loom/cache/engine.log</code> says why.</dd></div>
+            that happens often, <code>~/Library/Caches/loom/engine.log</code> says why.</dd></div>
           <div><dt>cannot listen on 127.0.0.1:5666</dt><dd>Another program uses that port, most likely another
             loom. Take a different one: <code>loom serve --port 5667</code>.</dd></div>
           <div><dt>It is slow</dt><dd>In Low Power Mode the model writes at about half its speed. The switch is in
@@ -298,8 +298,9 @@ loom agent /Volumes/Disk/Qwen3.5-9B-MLX-4bit</pre>
         <p><code>loom --version</code> shows which one you have, and the end of this page which one is the latest.
           A loom from before 1.1 doesn't know these two yet. The command that installed it updates it too:</p>
 <pre>curl -fsSL @ADDRESS@/install.sh | sh</pre>
-        <p>To remove loom, delete the folder <code>~/loom</code>, the folder loom on another disk if you chose one, and the line with <code>loom/bin</code> in
-          <code>~/.zprofile</code>.</p>
+        <p>To remove loom, delete the folder <code>~/loom</code> and the line with <code>loom/bin</code> in
+          <code>~/.zprofile</code>. If you chose another disk, also delete the folder loom there and the hidden file
+          <code>~/.loom</code>.</p>
       </section>
     </main>
   </div>
