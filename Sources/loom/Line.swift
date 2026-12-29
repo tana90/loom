@@ -17,10 +17,12 @@ struct Style: OptionSet {
 
     /// Switches the terminal to this style, whatever it had before.
     var escape: String {
+        // Colors that can be read on a light background and on a dark one.
         // The band comes first, so that the colors after it replace its own.
         let codes: [(Style, String)] = [
-            (.band, "38;5;255;48;5;236"), (.bold, "1"), (.dim, "2"), (.red, "31"), (.green, "32"),
-            (.yellow, "33"), (.code, "36"), (.accent, "38;5;173"), (.selected, "7"),
+            (.band, "38;5;255;48;5;236"), (.bold, "1"), (.dim, "2"), (.red, "38;5;196"),
+            (.green, "38;5;28"), (.yellow, "38;5;136"), (.code, "38;5;32"), (.accent, "38;5;166"),
+            (.selected, "7"),
         ]
         return "\u{1B}[0" + codes.filter { contains($0.0) }.map { ";\($0.1)" }.joined() + "m"
     }

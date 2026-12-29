@@ -455,6 +455,7 @@ Turns text into what the terminal shows. `Style` is an `OptionSet` of looks that
 
 - `Row.joint` records what stood where a row was broken off from the one before, and a space at a break is dropped when the next row would begin with one.
 - Only `.user` lines get the background band, applied over the whole padded row.
+- The colors are fixed ones of the 256, not the terminal's own palette, so that they can be read on a light background and on a dark one: each has a contrast of at least 3.3 on white and on `#1e1e1e`.
 - `Line.request`, `.thought`, `.folded`, `.step`, `.result`, `.note` and `.reply` build the different kinds of output; `.reply` strips Markdown, colouring `**bold**` and `` `code` `` and adding the indent of a list bullet.
 - `[Character].cells` colours what stands between backticks, but only if there is something between them (`index > first + 1`).
 - Control characters become plain spaces, so the terminal is not steered by what it prints.
