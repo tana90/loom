@@ -15,14 +15,17 @@ struct Style: OptionSet {
     static let band = Style(rawValue: 1 << 7)
     static let selected = Style(rawValue: 1 << 8)
 
+    /// Whether the terminal has a light background, as far as it has told.
+    @MainActor static var isOnLight = false
+
     /// Switches the terminal to this style, whatever it had before.
-    var escape: String {
+    @MainActor var escape: String {
         // Colors that can be read on a light background and on a dark one.
         // The band comes first, so that the colors after it replace its own.
         let codes: [(Style, String)] = [
-            (.band, "38;5;255;48;5;236"), (.bold, "1"), (.dim, "2"), (.red, "38;5;196"),
-            (.green, "38;5;28"), (.yellow, "38;5;136"), (.code, "38;5;32"), (.accent, "38;5;166"),
-            (.selected, "7"),
+            (.band, Self.isOnLight ? "48;5;255" : "38;5;255;48;5;236"), (.bold, "1"), (.dim, "2"),
+            (.red, "38;5;196"), (.green, "38;5;28"), (.yellow, "38;5;136"), (.code, "38;5;32"),
+            (.accent, "38;5;166"), (.selected, "7"),
         ]
         return "\u{1B}[0" + codes.filter { contains($0.0) }.map { ";\($0.1)" }.joined() + "m"
     }
@@ -66,7 +69,7 @@ extension [Cell] {
     var width: Int { reduce(0) { $0 + $1.width } }
 
     /// For the terminal, with what sets the styles.
-    var escaped: String {
+    @MainActor var escaped: String {
         var text = ""
         var style: Style = []
         for cell in self {

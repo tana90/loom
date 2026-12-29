@@ -145,6 +145,7 @@ final class Window {
     // The terminal also keeps its own title meanwhile, if it can.
     private static let entering =
         "\u{1B}[22;0t\u{1B}[?1049h\u{1B}[?7l\u{1B}[?2004h\u{1B}[?1002h\u{1B}[?1006h"
+    private static let askingBackground = "\u{1B}]11;?\u{07}"
     private nonisolated static let leaving: StaticString =
         "\u{1B}[?1006l\u{1B}[?1002l\u{1B}[?2004l\u{1B}[?7h\u{1B}[?25h\u{1B}[?1049l\u{1B}]0;\u{07}\u{1B}[23;0t"
     /// How the terminal was set before the window.
@@ -161,7 +162,7 @@ final class Window {
         settings.c_lflag &= ~tcflag_t(ECHO | ICANON | IEXTEN | ISIG)
         settings.c_iflag &= ~tcflag_t(IXON | ICRNL)
         tcsetattr(STDIN_FILENO, TCSANOW, &settings)
-        Self.send(Self.entering)
+        Self.send(Self.entering + Self.askingBackground)
         // Should loom crash or be stopped from outside, the terminal has to stay usable.
         for number in [SIGABRT, SIGBUS, SIGILL, SIGSEGV, SIGTERM, SIGTRAP] {
             signal(number) { number in
@@ -369,6 +370,10 @@ final class Window {
 
     private func handle(_ key: Key) {
         defer { update() }
+        if case .background(let isLight) = key {
+            Style.isOnLight = isLight
+            return
+        }
         let hint = hint
         if key != .release, key != .redraw { self.hint = nil }
         switch key {
@@ -386,7 +391,10 @@ final class Window {
         case .scroll(let count): scroll(by: count)
         case .pageUp: scroll(by: 1 - viewHeight)
         case .pageDown: scroll(by: viewHeight - 1)
-        case .redraw: shown = ([], "")
+        case .redraw:
+            shown = ([], "")
+            // The user may have switched between light and dark since.
+            Self.send(Self.askingBackground)
         case .up where !choices.isEmpty: chosen = max(chosen - 1, 0)
         case .down where !choices.isEmpty: chosen = min(chosen + 1, choices.count - 1)
         case .tab where !choices.isEmpty && asker == nil: pick(isLast: false)

@@ -16,7 +16,14 @@ rsync -a --exclude .DS_Store site/ dist/
 new=$(mktemp -d)
 trap 'rm -rf "$new"' EXIT
 strip -x "$build/bin/loom" -o "$new/loom"
-codesign --force --sign - "$new/loom"
+# The name stays the same in all versions, so that macOS knows an update for the same program.
+codesign --force --timestamp --options runtime --entitlements loom.entitlements \
+    --identifier studio.mockapp.loom \
+    --sign "Developer ID Application: Tana IntelSoft SRL (92MDU8Z5KL)" "$new/loom"
+# Apple takes a zip but no tar. Its approval can't be put into a single program, so macOS asks Apple for it.
+ditto -c -k "$new/loom" "$new/loom.zip"
+xcrun notarytool submit "$new/loom.zip" --keychain-profile loom --wait
+codesign --verify --check-notarization -R=notarized "$new/loom"
 # Everything in loom that others wrote may be passed on, but only with these texts.
 (cd "$build/.build/checkouts" && find . -type f \( -iname 'LICENSE*' -o -iname 'NOTICE*' -o -iname 'ACKNOWL*' \) |
     sort | while read -r file; do printf '\n===== %s\n\n' "${file#./}"; cat "$file"; done) >"$new/LICENSES.txt"

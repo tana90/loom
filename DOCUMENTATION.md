@@ -11,7 +11,7 @@ The whole program is one Swift executable target (`Package.swift`, swift-tools-v
 
 `build.sh` compiles MLX's Metal kernels into `.build/mlx.metallib` and passes its path to `Package.swift` in `LOOM_KERNELS`: the `-sectcreate __TEXT __metallib` linker flag there embeds the compiled kernel library inside the executable, so `bin/loom` is one file that needs nothing beside it. In Xcode, without that variable, MLX loads its kernels from its own resource bundle instead.
 
-`release.sh` rebuilds in a nameless folder (`/private/tmp/loom`, so the binary shows no builder's name), strips and ad-hoc codesigns the binary, collects the licenses of every dependency into `LICENSES.txt`, and assembles `dist/` — the website pages, `install.sh`, and `loom.tar.gz`. `publish.sh` runs it, rsyncs `dist/` to the website's server, compares the published files byte for byte and installs loom from there once. The website in `site/` is a plain HTML page with a `curl … | sh` install command; `@ADDRESS@`, `@SUM@`, `@SIZE@`, `@VERSION@` and `@DATE@` placeholders are substituted at release time.
+`release.sh` rebuilds in a nameless folder (`/private/tmp/loom`, so the binary shows no builder's name), strips the binary, signs it with the Developer ID of Tana IntelSoft SRL from the keychain and the hardened runtime, with `loom.entitlements` so that commands may still ask for other apps, calendars and contacts when launchd has started loom and not Terminal, has Apple notarize it with the login that `xcrun notarytool store-credentials loom` keeps in the keychain, collects the licenses of every dependency into `LICENSES.txt`, and assembles `dist/` — the website pages, `install.sh`, and `loom.tar.gz`. `publish.sh` runs it, rsyncs `dist/` to the website's server, compares the published files byte for byte and installs loom from there once. The website in `site/` is a plain HTML page with a `curl … | sh` install command; `@ADDRESS@`, `@SUM@`, `@SIZE@`, `@VERSION@` and `@DATE@` placeholders are substituted at release time.
 
 ## What a request does, from beginning to end
 
@@ -405,6 +405,7 @@ The whole terminal UI for `loom agent`, as one `@MainActor` class. It keeps the 
 **Terminal**
 
 - Turns off `ECHO | ICANON | IEXTEN | ISIG`, plus `IXON | ICRNL`, enters the alternate screen (`1049h`), and enables mouse reporting (`1002h`, `1006h`) and bracketed paste (`2004h`).
+- Asks the terminal for its background color (`\e]11;?`) at the start, and again on ctrl-l and when the size changes. The answer comes as `Key.background` and sets `Style.isOnLight`. A terminal that doesn't answer counts as dark.
 - For `SIGABRT, SIGBUS, SIGILL, SIGSEGV, SIGTERM, SIGTRAP` it restores the terminal, resets the handler to `SIG_DFL`, then re-raises, so a crash or an outside kill leaves a usable terminal. `SIGHUP` (a closed terminal) only calls `forgetTerminal()`.
 - `close()` writes all rows of the conversation to standard output, which leaves the conversation in the terminal's own scrollback.
 
@@ -440,7 +441,7 @@ The tail of the window: copying the selection, and everything that paints the sc
 
 ### Keyboard.swift
 
-`enum Key` names what the user does — text, enter, scroll, press, drag, release, redraw — and `struct Keyboard` turns bytes from standard input into those cases. It reads through `poll` with an optional timeout, in 4096-byte chunks, and `key(from:)` maps single bytes while `keyAfterEscape` and `sequence` decode the multi-byte sequences that begin with `0x1B`. Mouse reports (`<0;12;5>`) become `press`, `drag` or `release`; bracketed paste reads until `\e[201~`. Keys with no use return nil, and a lone escape is told apart from a prefix by a 30 ms wait.
+`enum Key` names what the user does — text, enter, scroll, press, drag, release, redraw — and `struct Keyboard` turns bytes from standard input into those cases. It reads through `poll` with an optional timeout, in 4096-byte chunks, and `key(from:)` maps single bytes while `keyAfterEscape` and `sequence` decode the multi-byte sequences that begin with `0x1B`. Mouse reports (`<0;12;5>`) become `press`, `drag` or `release`; bracketed paste reads until `\e[201~`. The terminal's answer about its background (`\e]11;rgb:…`) becomes `background(isLight:)`. Keys with no use return nil, and a lone escape is told apart from a prefix by a 30 ms wait.
 
 ### Document.swift
 
@@ -454,8 +455,8 @@ The tail of the window: copying the selection, and everything that paints the sc
 Turns text into what the terminal shows. `Style` is an `OptionSet` of looks that becomes an ANSI prefix through its `escape` property; `Cell` is one character with its style and column width, decided by `wcwidth` and by special cases for variation selectors and flags. `Line` holds a `source` (`user`, `thought`, `model`, `tools`, `loom`), a `lead` of marker cells, the `text`, an `indent`, and `details` shown when `isOpen` is set; `rows(in:)` wraps it into `Row`s.
 
 - `Row.joint` records what stood where a row was broken off from the one before, and a space at a break is dropped when the next row would begin with one.
-- Only `.user` lines get the background band, applied over the whole padded row.
-- The colors are fixed ones of the 256, not the terminal's own palette, so that they can be read on a light background and on a dark one: each has a contrast of at least 3.3 on white and on `#1e1e1e`.
+- Only `.user` lines get the background band, applied over the whole padded row. It is light gray when `Style.isOnLight` is set, with the terminal's own text color, and otherwise dark gray with white text.
+- The other colors are fixed ones of the 256, not the terminal's own palette, so that they can be read on a light background and on a dark one: each has a contrast of at least 3.3 on white and on `#1e1e1e`.
 - `Line.request`, `.thought`, `.folded`, `.step`, `.result`, `.note` and `.reply` build the different kinds of output; `.reply` strips Markdown, colouring `**bold**` and `` `code` `` and adding the indent of a list bullet.
 - `[Character].cells` colours what stands between backticks, but only if there is something between them (`index > first + 1`).
 - Control characters become plain spaces, so the terminal is not steered by what it prints.

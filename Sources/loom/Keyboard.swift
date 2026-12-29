@@ -15,6 +15,8 @@ enum Key: Equatable {
     case drag(column: Int, row: Int)
     case release
     case redraw
+    /// Not from the user: what the terminal answers when it is asked for its background.
+    case background(isLight: Bool)
 }
 
 /// Reads the keys and the mouse from the terminal, which sends both as text.
@@ -61,6 +63,7 @@ struct Keyboard {
         guard let next = byte(within: 30) else { return .escape }
         switch next {
         case UInt8(ascii: "["), UInt8(ascii: "O"): return sequence()
+        case UInt8(ascii: "]"): return background()
         case UInt8(ascii: "b"): return .wordLeft
         case UInt8(ascii: "f"): return .wordRight
         case 0x0D: return .newLine
@@ -116,6 +119,24 @@ struct Keyboard {
         case 65: return .scroll(3)
         default: return nil
         }
+    }
+
+    /// The answer is 11 and the color, such as 11;rgb:ffff/ffff/ffff.
+    private mutating func background() -> Key? {
+        var answer = ""
+        while let byte = byte(within: 30), byte != 0x07 {
+            // It can also end with an escape and a backslash.
+            if byte == 0x1B {
+                _ = self.byte(within: 30)
+                break
+            }
+            answer.append(Character(UnicodeScalar(byte)))
+        }
+        guard answer.hasPrefix("11;rgb:") else { return nil }
+        let color = answer.dropFirst(7).split(separator: "/").compactMap { Int($0.prefix(2), radix: 16) }
+        guard color.count == 3 else { return nil }
+        // To the eye, green is the brightest of the three and blue the darkest.
+        return .background(isLight: color[0] * 299 + color[1] * 587 + color[2] * 114 > 127_500)
     }
 
     private mutating func paste() -> String {
