@@ -5,7 +5,7 @@ set -eu
 cd "$(dirname "$0")"
 address=${1:?"the address of the page is missing, such as https://example.com/loom"}
 [ -f loom.provisionprofile ] || {
-    echo "loom.provisionprofile is missing: the Developer ID profile for studio.mockapp.loom from Apple" >&2
+    echo "loom.provisionprofile is missing: the Developer ID profile for ro.tana.loom from Apple" >&2
     exit 1
 }
 
@@ -29,7 +29,7 @@ strip -x "$build/bin/loom" -o "$bundle/Contents/MacOS/loom"
 ln -s loom.bundle/Contents/MacOS/loom "$new/loom"
 # The name stays the same in all versions, so that macOS knows an update for the same program.
 codesign --force --timestamp --options runtime --entitlements loom.entitlements \
-    --identifier studio.mockapp.loom \
+    --identifier ro.tana.loom \
     --sign "Developer ID Application: Tana IntelSoft SRL (92MDU8Z5KL)" "$bundle"
 # With a wrong profile, macOS doesn't even start it.
 version=$("$new/loom" --version)

@@ -328,7 +328,7 @@ extension Vault {
 
     private static func query(_ more: [CFString: Any], in keychain: Keychain) -> CFDictionary {
         let all: [CFString: Any] = [
-            kSecClass: kSecClassGenericPassword, kSecAttrService: "studio.mockapp.loom",
+            kSecClass: kSecClassGenericPassword, kSecAttrService: "ro.tana.loom",
             kSecAttrSynchronizable: keychain == .iCloud,
         ]
         return all.merging(more) { $1 } as CFDictionary

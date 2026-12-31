@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleIdentifier</key>
-	<string>studio.mockapp.loom</string>
+	<string>ro.tana.loom</string>
 	<key>CFBundleName</key>
 	<string>loom</string>
 	<key>CFBundleExecutable</key>
