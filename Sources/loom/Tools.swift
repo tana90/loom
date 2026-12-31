@@ -831,6 +831,14 @@ final class Tools {
         let line = withTrial(command.command)
         let place = start(of: command.command, runAs: line)
         Terminal.step("$", line)
+        if needsAdministrator(line),
+            try await shell.run("sudo -n true", in: folder, timeout: .seconds(5)).status != 0
+        {
+            let text = "[not run, because sudo needs the user's password, and nobody can type it here. Do it "
+                + "without sudo. If only sudo can do it, give the user the line to type into Terminal.]"
+            Terminal.show([.output(text)])
+            return text
+        }
         try await check(line)
         let timeout = command.timeout ?? 120
         let mayGoOn = !isHelping
@@ -848,7 +856,11 @@ final class Tools {
             case (_, let group?):
                 "[still running in the background as \(group), where monitor can follow it. "
                     + "kill -- -\(group) stops it.]"
-            case (0, _): result.output.isEmpty ? "[done, without output]" : nil
+            case (0, _) where !result.output.isEmpty: nil
+            // Of commands in a row only the last one tells whether it failed.
+            case (0, _) where line.contains("/dev/null"):
+                "[done, without output. Errors, if there were any, went to /dev/null]"
+            case (0, _): "[done, without output]"
             case (let status?, _): "[exit status \(status)]"
             }
         var shown = show(result, ending)
@@ -909,6 +921,17 @@ final class Tools {
         let text = (lines + [ending ?? ""]).joined(separator: "\n").trimmingCharacters(in: .newlines)
         Terminal.show([.output(text)])
         return text
+    }
+
+    /// Whether `command` asks for the user's password in the terminal, which it doesn't have. With -S and -A
+    /// sudo gets it in another way.
+    private func needsAdministrator(_ command: String) -> Bool {
+        let sudo = #/
+            (?: ^ | [;|&\(\{`\n] | -c\s*["'] | \b(?:if|while|do|then|else|exec|time|nohup)\s )
+            \s* (?:\/usr\/bin\/)? sudo \s+ (?! -\w*[AS])
+            /#
+        // What follows that is the text of a file.
+        return command.components(separatedBy: "<<")[0].contains(sudo)
     }
 
     /// Has the user decide about `command`, unless it can just run.

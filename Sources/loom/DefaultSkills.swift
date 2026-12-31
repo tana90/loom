@@ -2033,19 +2033,23 @@ extension Install {
             name: space
             description: Finding out what takes the room on the disk of this Mac, and making some free.
             ---
-            1. Begin with this, which finds more than du does:
+            1. Begin with this, which finds more than du does, also macOS itself:
                ~/loom/skills/space/places
-               It prints how much is free, and the places where most of it goes, the largest first. It only \
-            looks, and takes up to a minute or two. After each stands what may be done with it:
+               It prints how much is free, and where all the rest goes, the largest first. It only looks, and \
+            takes less than a minute. Nothing is counted twice, so the numbers can be added up. After each \
+            place stands what may be done with it:
                - again: programs make or download it again, so it can go
                - ask: only the user knows
-               - keep: the user's own data. Leave it alone, however large it is
-               Some of these places lie in others, so don't add them up.
-            2. Look into the largest: du -xhd 1 <folder> 2>/dev/null | sort -h | tail -15. Single large \
-            files: mdfind -onlyin ~ 'kMDItemFSSize > 1000000000'. When one was last opened: mdls -raw -name \
-            kMDItemLastUsedDate <file>
-               Operation not permitted means that macOS protects a folder, so its size is unknown and not 0. \
-            For that, Terminal needs Full Disk Access in System Settings, under Privacy & Security.
+               - keep: the user's own data, or macOS. Leave it alone, however large it is
+               System Data is no place of its own. System Settings calls all that so for which it has no \
+            other name: most of Library, /private, /System and the volumes of macOS. If the user only wants \
+            to know why it is large, that list is the answer. Give it, and look no further.
+            2. What is in one of these places, the same program tells for a folder. Write it as it stands \
+            there: ~/loom/skills/space/places ~/Library/Containers. Don't use du or sudo for that. Single \
+            large files: mdfind -onlyin ~ 'kMDItemFSSize > 1000000000'. When one was last opened: mdls -raw \
+            -name kMDItemLastUsedDate <file>
+               What macOS keeps from Terminal has an unknown size, and not 0. To see it, Terminal needs Full \
+            Disk Access in System Settings, under Privacy & Security.
             3. Tell the user what takes the most, what you would delete, how much that frees and what they \
             lose by it. Have them choose with ask_user. Delete nothing before that.
             4. Take the command that stands with a place, or else trash. What is in the Trash takes room \
@@ -2060,20 +2064,45 @@ extension Install {
             "skills/space/places",
             #"""
             #!/bin/zsh
-            # Prints how much of the disk is free, and the places where most of it goes, largest first.
-            # It only looks. What takes less than 0.1 GB is left out.
-            places=(
+            # Tells where the room on the disk goes, the largest first. It only looks.
+            #   places            all of the disk, and what may be done with each place
+            #   places <folder>   what is in that folder
+            # Nothing is counted twice, so the numbers can be added up.
+            hidden=$(mktemp) || exit 1
+            trap 'rm -f $hidden' EXIT
+            measure() { print -rN -- $@ | xargs -0 -n 1 -P 16 du -xsk 2>>$hidden }
+            size='function size(kb) {
+                return kb < 97656 ? sprintf("%6.0f MB", kb * 1024 / 1e6) : sprintf("%6.1f GB", kb * 1024 / 1e9)
+            }'
+            blocked() {
+                local count=$(grep -c "Operation not permitted" $hidden)
+                (( count )) && print "macOS keeps $count folders from Terminal, so what is in them is missing here." \
+                    "System Settings, Privacy & Security, Full Disk Access lets Terminal see them."
+            }
+
+            if (( $# )); then
+                folder=${${1/#\~/$HOME}:A}
+                [[ -d $folder ]] || { print -ru2 -- "there is no folder $1"; exit 1 }
+                measure $folder/*(DN) | sort -rn | awk -F '\t' -v skip=$(( $#folder + 2 )) "$size"'
+                    { all += $1 }
+                    NR <= 20 { print size($1) "  " substr($2, skip); next }
+                    { rest += $1 }
+                    END {
+                        if (NR > 20) print size(rest) "  in " NR - 20 " others"
+                        print size(all) "  in all"
+                    }'
+                blocked
+                exit
+            fi
+
+            known=(
               "Library/Developer/Xcode/DerivedData|again: builds of Xcode, the next one takes longer"
               "Library/Developer/Xcode/iOS DeviceSupport|again: comes back when the iPhone is connected"
               "Library/Developer/Xcode/Archives|keep: released apps, needed to read their crashes"
               "Library/Developer/CoreSimulator|ask: xcrun simctl delete unavailable"
-              "/Library/Developer/CoreSimulator|ask: xcrun simctl runtime list, then delete"
               "Library/Caches|again: close the programs first"
               "Library/Containers/com.docker.docker|ask: docker system df, docker system prune"
               "Library/Application Support/MobileSync/Backup|keep: iPhone backups, the Finder shows them"
-              "Library/Application Support|keep: data of programs"
-              "Library/Containers|keep: data of programs"
-              "Library/Group Containers|keep: data of programs"
               "Library/Mobile Documents|keep: iCloud Drive, the Finder can remove downloads"
               "Library/Mail|keep: mails"
               "Library/Messages|keep: messages and their pictures"
@@ -2081,24 +2110,71 @@ extension Install {
               ".npm|again: npm cache clean --force"
               ".gradle|again: downloads of Gradle"
               ".cargo/registry|again: downloads of Rust"
-              "/opt/homebrew|ask: brew cleanup -n tells what isn't needed"
-              "/Applications|ask: programs"
               "loom/models|ask: loom list shows them"
               "Developer|ask: node_modules and .build can be made again"
               "Downloads|ask: old .dmg, .pkg and .zip files"
-              "Desktop|ask" "Documents|ask" "Movies|ask" "Music|ask" "Pictures|ask"
               ".Trash|ask: takes room until it is emptied"
+              "/Applications|ask: programs"
+              "/opt/homebrew|ask: brew cleanup -n tells what isn't needed"
+              "/Library/Developer/CoreSimulator|ask: xcrun simctl runtime list, then runtime delete"
+              "/System/Library/AssetsV2|keep: downloads of macOS, such as Siri, dictionaries and fonts"
+              "/private/tmp|keep: temporary files, a restart clears them"
+              "/private/var/folders|keep: temporary files, a restart clears most of them"
+              "/private/var/vm|keep: what was in memory when the Mac went to sleep"
+              "/System/Volumes/VM|keep: memory moved to disk, a restart makes it small"
+              "/System/Volumes/Preboot|keep: what macOS needs to start and to update"
+              "/|keep: macOS itself"
             )
-            cd ~
-            df -h /System/Volumes/Data | awk 'NR == 2 { print $4 " free of " $2 }'
-            for place in $places; do
-              {
-                size=$(du -xsk "${place%%|*}" 2>/dev/null | cut -f1)
-                [ "${size:-0}" -gt 100000 ] && echo "$size|$place"
-              } &
-            done | sort -rn | awk -F '|' '{
-              printf "%6.1f GB  %-47s %s\n", $1 * 1024 / 1e9, ($2 ~ /^\// ? "" : "~/") $2, $3
+            data=/System/Volumes/Data
+            df -k $data | awk 'NR == 2 {
+                gb = 1024 / 1e9
+                printf "%.0f GB free of %.0f GB, so %.0f GB are in use\n", $4 * gb, $2 * gb, ($2 - $4) * gb
             }'
+            # In these, each thing is measured by itself.
+            open=($data $data/{Users,Library,System,System/Library,private,private/var} $data$HOME $data$HOME/Library)
+            all=($data/System/Library/AssetsV2/*SimulatorRuntime(N))
+            for folder in $open; do all+=($folder/*(DN)); done
+            for line in $known; do
+                place=${line%%|*}
+                [[ $place == /* ]] || place=$HOME/$place
+                [[ -e $data$place && $place != / ]] && all+=($data$place)
+            done
+            typeset -U all
+            all=(${all:|open})
+            {
+                measure $all
+                df -k / /System/Volumes/Preboot /System/Volumes/VM | awk 'NR > 1 { print $3 "\t" $9 }'
+            } | awk -F '\t' -v home=$HOME -v data=$data -v used=$(df -k $data | awk 'NR == 2 { print $2 - $4 }') "$size"'
+                NR == FNR { split($0, part, "|"); note[(part[1] ~ /^\// ? "" : home "/") part[1]] = part[2]; next }
+                { place = $2; sub("^" data "/", "/", place); whole[place] = $1 }
+                function advice(place) {
+                    if (place in note) return note[place]
+                    if (place ~ /SimulatorRuntime$/) return "ask: xcrun simctl runtime list, then runtime delete"
+                    if (place ~ /^\/(System|private|usr)\//) return "keep: macOS"
+                    return place ~ /\/Library\// ? "keep: data of programs" : "ask"
+                }
+                END {
+                    for (place in whole) {
+                        own[place] += whole[place]
+                        # What stands by itself is taken out of the folder around it.
+                        for (up = place; sub(/\/[^\/]*$/, "", up) && up != "";)
+                            if (up in whole) { own[up] -= whole[place]; break }
+                    }
+                    for (place in own) {
+                        all += own[place]
+                        if (own[place] < (place in note ? 97656 : 488281)) continue
+                        shown += own[place]
+                        name = place
+                        if (index(place, home "/") == 1) name = "~" substr(place, length(home) + 1)
+                        printf "%s  %-47s %s\n", size(own[place]), name, advice(place) | "sort -rn"
+                    }
+                    close("sort -rn")
+                    print size(all - shown) "  in smaller places"
+                    if (used - all > 976562)
+                        print size(used - all) "  not seen from here: what macOS protects, and snapshots of Time Machine"
+                }' <(print -rl -- $known) -
+            blocked
+            exit 0
 
             """#
         ),

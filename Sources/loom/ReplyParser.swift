@@ -8,6 +8,7 @@ struct ReplyParser {
     private let tokenizer: any Tokenizer
     private let reasoning: (config: ReasoningConfig, primedInside: Bool)?
     private let mayCallTools: Bool
+    private let toolNames: [String]
     private let emit: (ChatEvent) -> Void
     private var parser: TextToolTokenLoopHandler
     private var calls: [ToolCall.Function] = []
@@ -20,6 +21,11 @@ struct ReplyParser {
         let configuration = context.configuration
         tokenizer = context.tokenizer
         mayCallTools = request.mayCallTools
+        toolNames = (request.tools ?? []).compactMap { tool in
+            guard case .object(let function)? = tool["function"], case .string(let name)? = function["name"]
+            else { return nil }
+            return name
+        }
         self.emit = emit
         reasoning = configuration.reasoningConfig.map { config in
             let isReasoning = ReasoningEventEmitter.promptEndsInsideReasoning(
@@ -114,9 +120,17 @@ struct ReplyParser {
                 calls.append(call.function)
                 emit(.toolCall(sent))
             case .rejectedToolCall(let call):
-                emit(.malformedCall(call.rawTextPreview, problem: call.detail ?? call.reason.rawValue))
+                emit(.malformedCall(call.rawTextPreview, problem: problem(with: call)))
             case .info, .steering: break
             }
         }
+    }
+
+    /// The library doesn't tell which name was wrong, nor which ones there are.
+    private func problem(with call: RejectedToolCall) -> String {
+        guard mayCallTools, call.reason == .undeclaredTool, let name = call.toolName else {
+            return call.detail ?? call.reason.rawValue
+        }
+        return "There is no tool called \(name.prefix(40)). There are \(toolNames.joined(separator: ", "))."
     }
 }
