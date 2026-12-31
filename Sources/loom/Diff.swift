@@ -7,7 +7,7 @@ enum Diff {
     private static let limit = 40
 
     /// The lines that go and come, numbered, with a few around them.
-    static func lines(from old: String, to new: String) -> [Line] {
+    static func lines(from old: String, to new: String, in file: URL) -> [Line] {
         let before = rows(of: old)
         let after = rows(of: new)
         var removed: Set<Int> = []
@@ -25,17 +25,17 @@ enum Diff {
             }
         }
 
-        var rows: [(mark: Character, line: String)] = []
+        var rows: [(mark: Character, number: Int, text: String)] = []
         var (i, j) = (0, 0)
         while i < before.count || j < after.count {
             if removed.contains(i) {
-                rows.append(("-", row(i, before[i])))
+                rows.append(("-", i + 1, before[i]))
                 i += 1
             } else if inserted.contains(j) {
-                rows.append(("+", row(j, after[j])))
+                rows.append(("+", j + 1, after[j]))
                 j += 1
             } else {
-                rows.append((" ", row(j, after[j])))
+                rows.append((" ", j + 1, after[j]))
                 i += 1
                 j += 1
             }
@@ -44,11 +44,20 @@ enum Diff {
         let changed = rows.indices.filter { rows[$0].mark != " " }
         let near = Set(changed.flatMap { $0 - context...$0 + context }).sorted().filter(rows.indices.contains)
         let shown = near.prefix(limit).map { index in
-            let style: Style = rows[index].mark == "-" ? .red : rows[index].mark == "+" ? .green : .dim
-            return line("\(rows[index].mark) \(rows[index].line)", style)
+            let row = rows[index]
+            let (style, band): (Style, Style) =
+                switch row.mark {
+                case "-": (.red, .removed)
+                case "+": (.green, .added)
+                default: (.dim, [])
+                }
+            let start = [Cell]("\(row.mark) " + String(format: "%4d  ", row.number), style)
+            // Only pieces of the file are shown, so each line stands for itself.
+            var syntax = Syntax(file.pathExtension, orElse: [])
+            return line(start + syntax.cells(of: row.text), band)
         }
         let left = near.count - shown.count
-        return shown + (left > 0 ? [line("… \(left) more lines", .dim)] : [])
+        return shown + (left > 0 ? [line([Cell]("… \(left) more lines", .dim))] : [])
     }
 
     private static func rows(of text: String) -> [String] {
@@ -56,11 +65,7 @@ enum Diff {
         return rows.last == "" ? rows.dropLast() : rows
     }
 
-    private static func row(_ index: Int, _ text: String) -> String {
-        String(format: "%4d  ", index + 1) + text
-    }
-
-    private static func line(_ text: String, _ style: Style) -> Line {
-        Line(source: .tools, lead: [Cell]("     "), text: [Cell](text, style), indent: 13)
+    private static func line(_ text: [Cell], _ band: Style = []) -> Line {
+        Line(source: .tools, lead: [Cell]("     "), text: text, indent: 13, band: band)
     }
 }

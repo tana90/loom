@@ -21,6 +21,8 @@ final class LoadedModel {
 
     private let context: ModelContext
     private let mtp: MTP?
+    /// Bytes of its tables of embeddings that are only in the files, although MLX counts them as well.
+    let tables: Int
     private let eyes: Eyes?
     private let options: Options
     private let stopTokens: Set<Int>
@@ -37,10 +39,13 @@ final class LoadedModel {
     /// How many are at work.
     private var requests = 0
 
-    init(context: ModelContext, mtp: MTP?, saved: SavedPrompts?, options: Options) {
+    init(context: ModelContext, mtp: MTP?, tables: Int, saved: SavedPrompts?, options: Options) {
         self.context = context
         self.mtp = mtp
-        prompts = PromptCache(saved: saved) { Room.forConversations(taking: $0, with: options) }
+        self.tables = tables
+        prompts = PromptCache(saved: saved) {
+            Room.forConversations(taking: $0, notCounting: tables, with: options)
+        }
         eyes = Eyes(of: context)
         self.options = options
         let tokenizer = context.tokenizer

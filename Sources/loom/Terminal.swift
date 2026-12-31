@@ -24,8 +24,12 @@ enum Terminal {
     /// Whether someone is there to answer.
     static let isInteractive = isatty(STDIN_FILENO) == 1
     private static let hasColors = isatty(STDOUT_FILENO) == 1 && isatty(STDERR_FILENO) == 1
+    /// Whether what the model writes goes to a program or a file. For those only its last answer counts.
+    private static let isPiped = isatty(STDOUT_FILENO) != 1
 
     private static var isAtLineStart = true
+    /// What the model has just written for a program, while it isn't clear yet whether that is its answer.
+    private static var held = ""
 
     /// Asks before something dangerous is done. Throws when the user stops the work instead.
     static func confirm(_ question: String) async throws -> Answer {
@@ -52,8 +56,12 @@ enum Terminal {
         if let window { return window.write(text) }
         guard let last = text.last else { return }
         hidePanel()
-        write(text.replacing(#/[\x00-\x08\x0B-\x1F\x7F]/#, with: ""))
+        if isPiped { held += plain(text) } else { write(plain(text)) }
         isAtLineStart = last.isNewline
+    }
+
+    private static func plain(_ text: String) -> String {
+        text.replacing(#/[\x00-\x08\x0B-\x1F\x7F]/#, with: "")
     }
 
     /// Shows what the model thinks. Plain lines are for its reply alone.
@@ -67,15 +75,26 @@ enum Terminal {
 
     static func note(_ text: String, _ style: Style = .dim) { show(Line.note(text, style)) }
 
-    /// Shows how the work went.
-    static func finish(_ summary: String) {
-        if let window { window.summary = summary } else { note(summary) }
+    /// Ends the work with the model's answer, and shows how it went.
+    static func finish(_ answer: String, _ summary: String) {
+        if let window { return window.summary = summary }
+        if isPiped {
+            (held, isAtLineStart) = ("", true)
+            write("\(plain(answer))\n")
+        }
+        note(summary)
     }
+
+    /// Ends the work without an answer.
+    static func giveUp() { show([Line]()) }
 
     static func show(_ lines: [Line]) {
         startLine()
         if let window { return window.add(lines) }
         hidePanel()
+        // More follows, so this was only said on the way.
+        write(held, to: .standardError)
+        held = ""
         for line in lines {
             let cells = line.lead + line.text
             write("\(hasColors ? cells.escaped : cells.string)\n", to: .standardError)

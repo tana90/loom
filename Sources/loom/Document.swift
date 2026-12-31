@@ -31,7 +31,7 @@ enum Document {
         }
         if pictures.contains(kind) {
             // Given the file itself, Vision reports a missing one as a broken picture.
-            let text = text(from: try await request.perform(on: Data(contentsOf: file)))
+            let text = text(from: try await request.perform(on: Vault.data(of: file)))
             return (text.isEmpty ? "[a picture without any text, and read_file sees only text]" : text, nil)
         }
         if formatted.contains(kind) {
@@ -50,7 +50,7 @@ enum Document {
                 "it has \(size.formatted(.byteCount(style: .file))), too much for this tool; "
                     + "use a command such as grep, tail or awk")
         }
-        return try Data(contentsOf: file)
+        return try Vault.data(of: file)
     }
 
     /// What `file` has in it, if all of that is text and none of it gets lost when it is saved again.

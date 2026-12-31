@@ -41,7 +41,7 @@ enum Loom {
         """
 
     /// Raised by hand for each release.
-    static let version = "1.3.3"
+    static let version = "1.3.4"
 
     /// A file in there that is the user's to change. A missing one gets `text`, to be found there.
     static func text(of name: String, orNew text: String) throws -> String {
@@ -74,6 +74,7 @@ enum Loom {
                 try await EngineHost.run(with: Options(arguments: arguments.dropFirst()))
                 // The model may still be reading, and a plain exit would take MLX's locks away from under it.
                 quick_exit(0)
+            case "record": return try Shell.record(in: arguments.dropFirst().first ?? "")
             case let command?:
                 try checkFolder()
                 return try await run(command, with: arguments.dropFirst())
@@ -98,6 +99,7 @@ enum Loom {
             let (options, engine) = try await join(arguments)
             try await Server(options: options, engine: engine).run()
         case "where": print(folder.resolvingSymlinksInPath().path)
+        case "key": try await Vault.run(arguments)
         default:
             guard command == "agent" || FileManager.default.changeCurrentDirectoryPath(command) else {
                 throw UsageError(message: "there is no command or folder '\(command)'")
@@ -132,6 +134,15 @@ enum Loom {
 
     private static func name(of folder: URL) -> String {
         (folder.path as NSString).abbreviatingWithTildeInPath
+    }
+
+    /// Does `work` while no other loom does something in that folder in the same way.
+    static func alone<Value>(in folder: URL, _ work: () throws -> Value) rethrows -> Value {
+        // The lock goes with this, however loom ends.
+        let folder = open(folder.path, O_RDONLY | O_CLOEXEC)
+        defer { close(folder) }
+        flock(folder, LOCK_EX)
+        return try work()
     }
 
     /// Joins the other looms at the model that they have in memory, or starts the one that `arguments` name.

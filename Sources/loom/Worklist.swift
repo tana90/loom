@@ -2,8 +2,10 @@ import CryptoKit
 import Foundation
 
 /// Many things that need the same work, such as the files of a project, in parts of which a helper takes one
-/// each. The answers are kept in ~/loom/answers, so that nothing has to be done twice.
+/// each. The answers are kept in ~/loom/answers, encrypted, so that nothing has to be done twice.
 struct Worklist {
+    static let place = Vault.place.appending(path: "answers")
+
     /// A thing from the list. A long file is more than one.
     struct Piece {
         let thing: String
@@ -57,12 +59,12 @@ struct Worklist {
 
     init(_ things: [String], in folder: URL, for task: String, partSize: Int) throws {
         (self.folder, self.partSize) = (folder, partSize)
-        let place = Loom.folder.appending(path: "answers")
+        let place = Self.place
         try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
         entries = place.appending(path: "\(Self.id(of: task)).jsonl")
         let call = ([task, folder.path] + things).joined(separator: "\n")
         file = place.appending(path: "\(Self.id(of: call)).txt")
-        if !entries.exists { try Data().write(to: entries) }
+        let earlier = String(decoding: try Self.earlier(in: entries), as: UTF8.self)
 
         var seen: Set<String> = []
         let pieces = things.filter { seen.insert($0).inserted }
@@ -70,7 +72,7 @@ struct Worklist {
         let places = Dictionary(zip(pieces.map(\.id), pieces.indices)) { first, _ in first }
         var done: Set<String> = []
         // The latest answer comes first, should there be two for the same file.
-        for line in Self.lines(of: try String(contentsOf: entries, encoding: .utf8)).reversed() {
+        for line in Self.lines(of: earlier).reversed() {
             // One has no end if loom was killed while it wrote. That part is done again.
             guard let entry = try? JSON.decode(Entry.self, from: Data(line.utf8)) else { continue }
             let ids = entry.part.split(separator: " ").map(String.init)
@@ -84,6 +86,16 @@ struct Worklist {
         }
         parts = Self.parts(of: zip(pieces.indices, pieces).filter { !done.contains($1.id) }, size: partSize)
         count = lines.count + parts.count
+    }
+
+    /// What `entries` has so far. When it is damaged, or its key is on another Mac or lost, that work is done
+    /// again.
+    private static func earlier(in entries: URL) throws -> Data {
+        do {
+            return entries.exists ? try Vault.data(of: entries) : Data()
+        } catch is Vault.Problem {
+            return Data()
+        }
     }
 
     private static func id(of text: String) -> String {
@@ -117,16 +129,14 @@ struct Worklist {
     mutating func finish(_ index: Int, with new: [String], changed: Set<String>) throws {
         lines[parts[index].place] = new
         let ids = parts[index].pieces.map { changed.contains($0.thing) ? current($0).id : $0.id }
-        let handle = try FileHandle(forWritingTo: entries)
-        defer { try? handle.close() }
-        try handle.seekToEnd()
         let entry = Entry(part: ids.joined(separator: " "), lines: new)
-        try handle.write(contentsOf: Data("\n".utf8) + JSON.encode(entry))
+        let earlier = try Self.earlier(in: entries)
+        try Vault.write(earlier + Data("\n".utf8) + JSON.encode(entry), to: entries)
         try write(answers)
     }
 
     func write(_ answers: [String]) throws {
-        try Data(answers.map { $0 + "\n" }.joined().utf8).write(to: file)
+        try Vault.write(Data(answers.map { $0 + "\n" }.joined().utf8), to: file)
     }
 
     // MARK: - Parts
@@ -179,8 +189,9 @@ struct Worklist {
     /// Nil when it isn't the path of a file with plain text.
     private static func text(of thing: String, in folder: URL) -> String? {
         let file = URL(filePath: (thing as NSString).expandingTildeInPath, relativeTo: folder)
+        if let conversation = try? Session.text(in: file) { return conversation }
         let size = try? file.resolvingSymlinksInPath().resourceValues(forKeys: [.fileSizeKey]).fileSize
-        guard file.isFile, size ?? 0 < 10_000_000, let data = try? Data(contentsOf: file) else { return nil }
+        guard file.isFile, size ?? 0 < 10_000_000, let data = try? Vault.data(of: file) else { return nil }
         return try? Document.editable(data, of: file).text
     }
 

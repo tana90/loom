@@ -53,7 +53,9 @@ struct Search: Sendable {
     @concurrent func lines(
         with pattern: String, include: String?, ignoringCase: Bool = false
     ) async throws -> [Match] {
-        guard root.exists else { throw CommandError("there is no file or folder \(root.path)") }
+        guard root.exists || Session.isOne(root) else {
+            throw CommandError("there is no file or folder \(root.path)")
+        }
         let options: NSRegularExpression.Options =
             ignoringCase ? [.anchorsMatchLines, .caseInsensitive] : .anchorsMatchLines
         let expression =
@@ -64,7 +66,7 @@ struct Search: Sendable {
         var matches: [Match] = []
         for file in files where !file.hasSuffix("/") {
             try Task.checkCancellation()
-            guard let text = await Self.text(of: file.isEmpty ? root : root.appending(path: file)) else {
+            guard let text = Self.text(of: file.isEmpty ? root : root.appending(path: file)) else {
                 if !file.isEmpty { continue }
                 throw CommandError(
                     "it isn't plain text, or it has more than \(Self.sizeLimit / 1_000_000) MB; "
@@ -76,11 +78,11 @@ struct Search: Sendable {
     }
 
     /// Nil when that is no plain text, or too much of it.
-    private static func text(of file: URL) async -> String? {
-        // The file of a conversation is a single line, and what it has first are loom's own instructions.
-        if Session.isOne(file), let text = try? await Session.text(in: file) { return text }
+    private static func text(of file: URL) -> String? {
+        // Without what loom and its tools have put into a conversation.
+        if let text = try? Session.text(in: file) { return text }
         let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize
-        guard size ?? 0 < sizeLimit, let data = try? Data(contentsOf: file, options: .mappedIfSafe),
+        guard size ?? 0 < sizeLimit, let data = try? Vault.data(of: file, options: .mappedIfSafe),
             !data.prefix(8192).contains(0)
         else { return nil }
         return String(decoding: data, as: UTF8.self)
@@ -123,6 +125,11 @@ struct Search: Sendable {
         try Task.checkCancellation()
         // What is in a folder that is a link can only be listed at its real place.
         let place = folder.isEmpty ? root.resolvingSymlinksInPath() : root.appending(path: folder)
+        // Who only comes by there, on the way through a larger folder, can do without them.
+        if let names = try folder.isEmpty ? Session.listing(of: place) : try? Session.listing(of: place) {
+            paths += names.map { folder.isEmpty ? $0 : "\(folder)/\($0)" }
+            return
+        }
         let rules = try rules + Self.rules(in: place, called: folder)
         let items = try FileManager.default.contentsOfDirectory(
             at: place, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],

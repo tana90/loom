@@ -2,9 +2,9 @@ import MLXLMCommon
 
 extension Tools {
     /// What a helper is told about its tools.
-    var helperDefinitions: [JSONValue] {
+    func helperDefinitions(withWeb: Bool) -> [JSONValue] {
         Self.files + Self.search + [Self.shell(timeout: "Seconds until it is stopped, by default 120")]
-            + Self.web + sight
+            + (withWeb ? Self.web : []) + sight
     }
 
     private var sight: [JSONValue] { canSee ? [Self.look] : [] }

@@ -17,8 +17,9 @@ struct Order: Codable, Sendable {
         case change
     }
 
-    /// To be raised when orders or answers change, as an older loom may still be running.
-    static let version = 1
+    /// To be raised when orders or answers change, as an older loom may still be running. The engine of the
+    /// first version doesn't encrypt what it writes to disk.
+    static let version = 2
 
     var version = Self.version
     let kind: Kind

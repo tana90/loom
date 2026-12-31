@@ -11,18 +11,17 @@ enum Room {
     private static let limit = GPU.maxRecommendedWorkingSetBytes() ?? .max
 
     /// Bytes that conversations may take in memory, if by now they take `size`: half of what the Mac has for
-    /// them, so that other programs find room as well, and never more than was reserved for them.
-    static func forConversations(taking size: Int, with options: Options) -> Int {
-        let free = min(spare, limit - Memory.activeMemory)
+    /// them, so that other programs find room as well, and never more than was reserved for them. Of what MLX
+    /// counts, `tables` bytes are only in the model's files.
+    static func forConversations(taking size: Int, notCounting tables: Int, with options: Options) -> Int {
+        let free = min(spare, limit - (Memory.activeMemory - tables))
         return min((size + free) / 2, reserve(for: options.contextLimit))
     }
 
     /// `released` bytes get free before the model loads.
     static func check(for model: URL, with options: Options, releasing released: Int = 0) throws {
         if options.isForced { return }
-        let part = Models.mtpFolder(of: model)
-        let needed = try weights(in: model) + (Models.hasMTP(model) ? weights(in: part) : 0)
-            + reserve(for: options.contextLimit)
+        let needed = try size(of: model) + reserve(for: options.contextLimit)
         let room = min(spare + released, limit)
         guard needed > room else { return }
         // The first number is rounded up and the other one down, so that they are never the same.
@@ -43,6 +42,11 @@ enum Room {
             try await Task.sleep(for: .milliseconds(100))
         }
         try check(for: model, with: options)
+    }
+
+    /// The bytes that `model` takes once it is loaded, with its MTP part.
+    static func size(of model: URL) throws -> Int {
+        try weights(in: model) + (Models.hasMTP(model) ? weights(in: Models.mtpFolder(of: model)) : 0)
     }
 
     /// The bytes that the weights in `folder` take once they are loaded.

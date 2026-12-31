@@ -20,9 +20,10 @@ struct Message: Codable, Sendable {
 enum Effort: String, CaseIterable {
     case low, high, off
 
-    /// Tokens of thought. The 35B needs about 11 seconds for 500, and longer thoughts mostly go round in
-    /// circles. With 300 it mixed up the stations of a metro line.
-    var budget: Int { self == .high ? 2000 : 500 }
+    /// Tokens of thought. The 35B needs about 18 seconds for 800 and 45 to 65 for 2,000, and longer thoughts
+    /// mostly go round in circles. With 500, 47 of 192 thoughts in real work were cut, and with 300 it mixed
+    /// up the stations of a metro line.
+    var budget: Int { self == .high ? 2000 : 800 }
 }
 
 /// A conversation with the model. Its replies are shown in the terminal while it writes them.
@@ -53,7 +54,17 @@ final class Conversation {
         var seconds = 0.0
     }
 
-    private static let asideStart = "The user writes in the middle of your work: "
+    private nonisolated static let asideStart = "The user writes in the middle of your work: "
+    /// Has the model write as the user, and not offer its own help.
+    private static let guessRequest = """
+        [The user has read this and will now write to you again. Guess what: write up to three messages that \
+        they may send you next, the likeliest first, each on a line of its own and in at most 8 words. Write \
+        them in the user's language and as the user, so as an order or a question to you, never as an offer \
+        or a question of yours. Take only what follows from this conversation and what you can do here, and \
+        nothing that is done already. No numbers, no quotes, nothing before or after them. If nothing is \
+        likely, such as after small talk, write only the word none. Don't go on with the work and don't call \
+        tools.]
+        """
     /// What a summary consists of, taken over from opencode. In free text the model left out what it had to
     /// go on from.
     private static let summaryFormat = """
@@ -101,7 +112,7 @@ final class Conversation {
     private(set) var size = 0
     /// About simple things the model thinks only for a sentence, and without that it miscounts and writes
     /// code that doesn't build.
-    var effort = Effort.low
+    var effort = Effort.high
     private var isThinking: Bool { effort != .off }
     /// Tokens of thought before each step, if not those of `effort`.
     var reasoningBudget: Int?
@@ -152,7 +163,7 @@ final class Conversation {
     }
 
     /// What the user wrote, without what the model was told about it.
-    static func aside(in message: Message) -> String {
+    nonisolated static func aside(in message: Message) -> String {
         String(message.content.dropFirst(asideStart.count))
     }
 
@@ -211,6 +222,31 @@ final class Conversation {
     /// What the user has asked for, the last thing at the end.
     var requests: [String] {
         messages.filter { $0.role == "user" && $0.isFromLoom != true }.map(\.content)
+    }
+
+    /// What the model said last to the user.
+    var lastAnswer: String? {
+        messages.last { $0.role == "assistant" && $0.isFromLoom != true && !$0.content.isEmpty }?.content
+    }
+
+    /// What was said before the last answer, from the request before `request` on, with so many characters of
+    /// each text. Without that nobody else knows what is meant by "the second one".
+    func talk(about request: String, limit: Int) -> String {
+        let said = messages.filter { message in
+            !message.content.isEmpty
+                && (message.isAside == true
+                    || message.isFromLoom != true && ["user", "assistant"].contains(message.role))
+        }.dropLast()
+        // It isn't there any more once the conversation was shortened in the middle of the work.
+        let current = said.lastIndex { $0.role == "user" && $0.content == request }
+        let start = current.flatMap { said[..<$0].lastIndex { $0.role == "user" } ?? $0 } ?? 0
+        let texts = said[start...].map { message in
+            message.isAside == true
+                ? "Asked: \(Self.aside(in: message).prefix(limit))"
+                : "\(message.role == "user" ? "Asked" : "Answer"): \(message.content.prefix(limit))"
+        }
+        return ((current == nil ? ["Asked: \(request.prefix(limit))"] : []) + texts)
+            .joined(separator: "\n\n")
     }
 
     /// Whether there is more than the instructions.
@@ -500,6 +536,40 @@ final class Conversation {
             // They are waiting, and the model knows what it has just written.
             $0.reasoningBudget = 100
         }.content
+    }
+
+    /// What the user may write next, the likeliest first, as the model sees it. Empty when nothing is likely.
+    /// It leaves the conversation as it is, and shows nothing while it is at work.
+    func guesses() async throws -> [String] {
+        // As a message of the user, it would have the model read again all it did for the request.
+        let question = Message(role: "tool", content: Self.guessRequest)
+        var prompt = request(for: messages + [question], isThinking: isThinking)
+        prompt.toolChoice = "none"
+        prompt.maxTokens = 200
+        // This isn't worth a thought. But some models have to read everything again when that is switched
+        // off, so it is only cut at once.
+        prompt.reasoningBudget = 1
+        var text = ""
+        _ = try await generate(prompt) { if case .text(let new) = $0 { text += new } }
+        try Task.checkCancellation()
+        return Self.guesses(in: text)
+    }
+
+    /// At most three, without the marks of a list and the quotes that models put around them all the same. A
+    /// longer line is no message, but the model going on with its work.
+    private static func guesses(in text: String) -> [String] {
+        let shape = #/
+            \s* (?: (?: [\-*•›] | \d+[.\)] ) \s+ )?
+            (?: ["„“«*]+ (?<quoted>.+?) ["”“»*]+ | (?<plain>.+?) ) \s*
+            /#
+        var seen: Set<String> = []
+        let guesses = Worklist.answers(in: text)
+            .compactMap { $0.wholeMatch(of: shape).flatMap { $0.quoted ?? $0.plain }.map(String.init) }
+            .filter { guess in
+                guess.count <= 80 && !guess.hasSuffix(":") && !guess.hasPrefix("<")
+                    && seen.insert(guess.lowercased()).inserted
+            }
+        return Array(guesses.prefix(3))
     }
 
     /// Asks the model something, and leaves the conversation as it is.

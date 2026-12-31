@@ -83,7 +83,7 @@ actor Engine {
         while isChanging { try await Task.sleep(for: .milliseconds(50)) }
         // A load can't be stopped.
         _ = await loading?.result
-        let released = model == nil ? 0 : Memory.activeMemory + Memory.cacheMemory
+        let released = model.map { Memory.activeMemory - $0.tables + Memory.cacheMemory } ?? 0
         if !isForced.load(ordering: .relaxed) {
             try Room.check(for: new, with: options, releasing: released)
         }
@@ -223,6 +223,23 @@ actor Engine {
         // without work, unless it is renewed.
         setenv("MLX_METAL_RESIDENCY_REFRESH_INTERVAL_MS", "500", 1)
         try Kernels.install()
+        // The model stays in memory until loom ends. Otherwise macOS compresses it at every pause when other
+        // programs need room, and the next step has to wait for it. Held only once it is loaded, it would be
+        // compressed on the way there, and memory of other programs moved to disk.
+        let size = try min(Room.size(of: options.model), GPU.maxRecommendedWorkingSetBytes() ?? 0)
+        let hold = WiredFixedPolicy(limit: size).ticket(size: size)
+        _ = await hold.start()
+        do {
+            model = try await load()
+        } catch {
+            _ = await hold.end()
+            throw error
+        }
+        self.hold = hold
+        model?.isShared = turns.count > 1
+    }
+
+    private func load() async throws -> LoadedModel {
         let canSee = try Models.canSee(options.model)
         // The library finds nothing in a folder that is a link.
         let folder = options.model.resolvingSymlinksInPath()
@@ -237,14 +254,10 @@ actor Engine {
                 from: Models.mtpFolder(of: folder).resolvingSymlinksInPath(), using: ChatTokenizerLoader())
             mtp = try MTP(part.model, for: context.model)
         }
-        // The model stays in memory until loom ends. Otherwise macOS compresses it at every pause when other
-        // programs need room, and the next step has to wait for it.
-        let size = min(Memory.activeMemory, GPU.maxRecommendedWorkingSetBytes() ?? 0)
-        let hold = WiredFixedPolicy(limit: size).ticket(size: size)
-        _ = await hold.start()
-        self.hold = hold
-        model = LoadedModel(context: context, mtp: mtp, saved: savedPrompts(), options: options)
-        model?.isShared = turns.count > 1
+        // Tables of embeddings that the library left in the files. MLX counts them as if they were in memory.
+        let tables = try context.model.memory().backed
+        return LoadedModel(
+            context: context, mtp: mtp, tables: tables, saved: savedPrompts(), options: options)
     }
 
     private func savedPrompts() -> SavedPrompts? {

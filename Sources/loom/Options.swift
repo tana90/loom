@@ -15,6 +15,7 @@ struct Options: Sendable {
                loom serve [model] [options]   start a model for other programs
                loom list                      show the models that you have
                loom where                     show the folder with all that loom keeps
+               loom key                       open your conversations on a Mac without iCloud Keychain
                loom update                    get the latest loom; settings, models and the rest stay
                loom reskill                   put back the skills that come with loom; your own stay
                loom --version                 show which loom this is

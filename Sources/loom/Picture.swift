@@ -16,7 +16,7 @@ struct Picture {
 
     /// `area` has the left, top, right and bottom of the part to look at.
     init(file: URL, area: [Int]?) throws {
-        let source = CGImageSourceCreateWithData(try Data(contentsOf: file) as CFData, nil)
+        let source = CGImageSourceCreateWithData(try Vault.data(of: file) as CFData, nil)
         // Made this way, a photo is upright. Its size is the one in the file.
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,

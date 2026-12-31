@@ -73,11 +73,12 @@ struct ReplyParser {
     /// so.
     mutating func endThought() throws -> Bool {
         guard let end = reasoning?.config.endDelimiter, !text.contains(end) else { return false }
-        // Without the part about checking, the 35B knew an answer and went on checking it for 13 steps.
+        // Without the part about checking, the 35B knew an answer and went on checking it for 13 steps. But
+        // what it only remembers has to be checked.
         let next =
             mayCallTools
-            ? "If I know the answer, I write it now, without checking any of it again. Otherwise I take the "
-                + "one step that is missing."
+            ? "If a tool has shown me the answer, I write it now, without checking any of it again. "
+                + "Otherwise I take the one step that is missing."
             : "I answer now."
         let ending = "\n\nI have thought about this long enough. \(next)\n\(end)"
         for token in tokenizer.encode(text: ending, addSpecialTokens: false) {

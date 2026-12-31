@@ -2,13 +2,16 @@
 
 import PackageDescription
 
-// build.sh compiles MLX's Metal kernels and passes their path here, so the executable carries them
-// inside itself. Without it (in Xcode), MLX loads them from its own resource bundle.
-let kernels = Context.environment["LOOM_KERNELS"].map { path in
-    LinkerSetting.unsafeFlags([
-        "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__metallib", "-Xlinker", path,
-    ])
+/// Has the executable carry a file inside itself.
+func embedded(_ path: String, as section: String) -> LinkerSetting {
+    .unsafeFlags(["-sectcreate", "__TEXT", section, path].flatMap { ["-Xlinker", $0] })
 }
+
+// build.sh compiles MLX's Metal kernels and passes their path here. Without it (in Xcode), MLX loads them
+// from its own resource bundle.
+let kernels = Context.environment["LOOM_KERNELS"].map { embedded($0, as: "__metallib") }
+let highlight = embedded(
+    "\(Context.packageDirectory)/Vendor/highlight.js/highlight.min.js", as: "__highlight")
 
 let package = Package(
     name: "loom",
@@ -32,7 +35,7 @@ let package = Package(
                 .product(name: "MLXVLM", package: "mlx-swift-lm"),
                 .product(name: "Tokenizers", package: "swift-transformers"),
             ],
-            linkerSettings: kernels.map { [$0] } ?? []
+            linkerSettings: [highlight] + (kernels.map { [$0] } ?? [])
         )
     ]
 )

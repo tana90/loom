@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>studio.mockapp.loom</string>
+	<key>CFBundleName</key>
+	<string>loom</string>
+	<key>CFBundleExecutable</key>
+	<string>loom</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>A command that loom runs for you works with this app.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>A command that loom runs for you reads or changes your calendars.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>A command that loom runs for you reads or changes your reminders.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>A command that loom runs for you reads or changes your contacts.</string>
+</dict>
+</plist>

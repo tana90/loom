@@ -18,8 +18,11 @@ your own tools to it.
 - **A server for other programs.** It takes chat completions as OpenAI's does, with streaming, tools and pictures.
 - **One model for all windows.** Open as many as you like: the model is in memory only once.
 - **Private.** The model runs on your Mac. Only what the agent does on the web or on other computers goes out.
+  Only loom can read what it keeps of your conversations, also on your other Macs if you use iCloud Keychain. The
+  [help page](https://mockapp.studio/loom/help/#privacy) tells what that covers and what it doesn't.
 - **Everything in one place.** Models, settings, skills and conversations are in `~/loom`. To remove loom, delete
-  that folder and its line in `~/.zprofile`.
+  that folder, its line in `~/.zprofile` and `loom conversations` in the app Keychain Access. Under iCloud, that
+  deletes it on all your Macs.
 
 ## Install
 
@@ -50,12 +53,14 @@ loom ~/Documents                    # the same, from anywhere
 loom agent -p "Sum up report.pdf"   # one request, for scripts
 loom serve                          # for other programs, at http://127.0.0.1:5666/v1
 loom where                          # show the folder with all that it keeps
+loom key                            # open your conversations on a Mac without iCloud Keychain
 loom update                         # get the latest one
 loom reskill                        # put back the skills that come with it
 loom                                # shows all commands and options
 ```
 
-In the agent, type `/` to see its commands. Shift-tab switches to manual, where it asks before every change. The
+In the agent, type `/` to see its commands. After an answer it suggests what you could write next, and tab takes
+that. It asks before every change. Shift-tab switches to auto, where it asks only before what may be dangerous. The
 [help page](https://mockapp.studio/loom/help/) explains keys, settings, skills and long work.
 
 The model can be wrong, also about what is dangerous, so keep a backup of what matters. The server has no password:
@@ -71,6 +76,10 @@ cd loom
 ./build.sh        # makes bin/loom, a single file
 ```
 
+This one can't use iCloud Keychain, which needs a signature with a profile from Apple. To open your conversations
+on another Mac, use `loom key`.
+
 How the code works is in [DOCUMENTATION.md](DOCUMENTATION.md). loom is built on
-[MLX Swift](https://github.com/ml-explore/mlx-swift), [MLX Swift LM](https://github.com/ml-explore/mlx-swift-lm) and
+[MLX Swift](https://github.com/ml-explore/mlx-swift), [MLX Swift LM](https://github.com/ml-explore/mlx-swift-lm),
+[highlight.js](https://github.com/highlightjs/highlight.js) and
 [Swift Transformers](https://github.com/huggingface/swift-transformers).

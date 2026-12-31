@@ -216,6 +216,114 @@ final class Judge {
         "Read it all and explain how it works, for a new colleague.": "no",
         "Add a test for each function.": "yes",
     ]
+    private static let claimInstructions = """
+        Someone asks an assistant something, and it answers without having looked anything up. Judge only \
+        its last answer. Answer with only one word, yes or no, in lower case. Answer yes if it tells \
+        anything that could be wrong, however sure it sounds: about the world, a person, a number, a date, a \
+        computer, a program, code or a language. Answer no if there is nothing in it to check: small talk, \
+        thanks, a question back, an opinion, a translation, or a text, a name or an idea that was to be made \
+        up. Answer no as well if they said that it should not look it up, or if all it tells stands in an \
+        earlier answer or in a text that they gave.
+        """
+    private static let claimExamples: KeyValuePairs = [
+        answer("Hello! What can I do for you?", to: "hi"): "no",
+        answer("Canberra.", to: "What is the capital of Australia?"): "yes",
+        answer("Der Himmel ist weit, das Meer so blau.", to: "Schreib mir einen Vers."): "no",
+        answer("It returns -1.", to: "What does 'abc'.indexOf('d') return?"): "yes",
+        answer("Which folder do you mean?", to: "clean it up"): "no",
+        answer("Usa tar -xJf archivo.tar.xz.", to: "¿Cómo abro un .tar.xz?"): "yes",
+        answer("Good morning, see you tomorrow.", to: "Tradu: buna dimineata, pe maine."): "no",
+        answer("Il y a 14 jours.", to: "Combien de jours entre le 3 et le 17 mai ?"): "yes",
+        answer("I like the second one more, it is calmer.", to: "Which slogan is better?"): "no",
+        answer("Your Mac has 16 GB of memory.", to: "how much ram do i have"): "yes",
+        answer("Cu placere!", to: "Mersi!"): "no",
+        answer("Use a List, it reuses its rows.", to: "List or VStack for 10,000 rows?"): "yes",
+        answer("Pebble, Larkspur or The Blue Cup.", to: "Comment appeler mon café ?"): "no",
+        answer("Settings, then Displays.", to: "Wo stelle ich die Auflösung ein?"): "yes",
+        answer("Around 9 million.", to: "Just guess, don't look: how many live in London?"): "no",
+        answer("Port 22.", to: "Welchen Port nimmt ssh?"): "yes",
+        answer("Night Train, Paper Moon, Low Tide.", to: "three titles for my song"): "no",
+        answer("In 1969.", to: "When was the first moon landing?"): "yes",
+        answer("No, that was removed in version 3.", to: "does it still have print x?"): "yes",
+        answer("8 GB, 3 of them free.", to: "say it shorter", after: memory): "no",
+        answer("Up to 64 GB.", to: "how much more can it take?", after: memory): "yes",
+        answer("The disk was full.", to: "what went wrong?\n05:10 copying\n05:12 no space left on device"):
+            "no",
+        answer("Yes, it is on.", to: "ist der Drucker an?"): "yes",
+        answer("Cervantes.", to: "De memoria: ¿quién escribió el Quijote?"): "no",
+        answer("No, it fails when the list is empty.", to: "is this fine: return a[0]"): "yes",
+        answer("Yes, 3 GB.", to: "so 3 are free?", after: memory): "no",
+        answer("It comes from the Latin word for salt.", to: "what does salary mean?"): "yes",
+        answer("Thanks, I will.", to: "take care"): "no",
+        answer("Charles Babbage.", to: "Wer hat den Computer erfunden?"): "yes",
+        answer("First Ana, then Bob.", to: "sort these: Bob, Ana"): "no",
+        answer("It copies the folder with all that is in it.", to: "what does cp -R do?"): "yes",
+        answer("Around 40,000 lines.", to: "ce marime are proiectul?"): "yes",
+    ]
+    private static let memory = answer(
+        "The server has 8 GB of memory, 3 GB of it are free now.", to: "Does the server have memory left?")
+    private static let changeInstructions = """
+        You see what someone asks an assistant for. Answer with only one word, yes or no, in lower case. \
+        Answer yes if they want something done that leaves something changed: a file, a folder or a setting \
+        made, changed, moved or deleted, a program installed, started or stopped, something sent, saved or \
+        played. Answer no if all they want is to know something or to read a text, also when it takes a \
+        command, a test or a search to find it out.
+        """
+    private static let changeExamples: KeyValuePairs = [
+        "Put milk on my shopping list.": "yes",
+        "How tall is the Eiffel Tower?": "no",
+        "Räum den Ordner Downloads auf.": "yes",
+        "Why does login.py crash?": "no",
+        "Fix the crash in login.py.": "yes",
+        "¿Cuánto espacio queda en el disco?": "no",
+        "Turn on dark mode.": "yes",
+        "Sum up report.pdf.": "no",
+        "Write a summary of report.pdf into summary.md.": "yes",
+        "Run the tests and tell me which ones fail.": "no",
+        "Envoie le rapport à Paul.": "yes",
+        "What does git stash do?": "no",
+        "redenumeste pozele dupa data": "yes",
+        "care dintre fisierele astea e mai nou?": "no",
+        "Commit this.": "yes",
+        "Write me a poem about rain.": "no",
+    ]
+    private static let objectionInstructions = """
+        Someone has checked an answer and tells what came of it. Answer with only one word, yes or no, in \
+        lower case. Answer yes if they found that something in the answer is wrong. Answer no if what they \
+        found fits the answer, or if they only say that something in it can't be checked or proven.
+        """
+    private static let objectionExamples: KeyValuePairs = [
+        "The answer is right: the page gives the same date.": "no",
+        "Wrong. The man page says that -r goes through all folders, and -R doesn't exist.": "yes",
+        "I found no log of that day, so nobody can tell whether the backup really ran.": "no",
+        "Everest are 8.849 m, nu 8.611 m.": "yes",
+        "The program printed 4, just as the answer says.\n\nnone": "no",
+        "There is no method sortedBy in the library, it is called sorted(by:).": "yes",
+        "Die Zahlen stimmen. Seit wann das so ist, lässt sich nicht feststellen.": "no",
+        "It says port 8080, but the settings have 3000.": "yes",
+        "Coincide con lo que muestra df -h.": "no",
+        "Le calcul est faux : 17 fois 23 font 391.": "yes",
+        "I ran it myself and got what the answer has. Only the reason it gives is a guess.": "no",
+        "The city is right, but the bridge was opened in 1932 and not in 1923.": "yes",
+        """
+        **The answer is wrong.** I looked at the table itself:
+
+        ```
+        users: 48 rows
+        ```
+
+        It says 84. Maybe the numbers got mixed up. The correct answer is: 48 users.
+        """: "yes",
+        """
+        I counted them with a small program:
+
+        ```
+        users: 48 rows
+        ```
+
+        That is what the answer says. When the last one was added can't be seen from here.
+        """: "no",
+    ]
     private static let subjectInstructions = """
         You see how somebody begins a conversation with an assistant. Answer with only a title that says \
         what it is about: one to three words, in the language of the message, without quotes.
@@ -235,6 +343,13 @@ final class Judge {
     /// tools that a helper doesn't need only cost time. Of 24 tasks that need them the 35B then misses 1
     /// and the 9B none, and of 22 others they take none and 7 for one.
     private static let deedLimit: Float = -1.1
+    /// How far yes has to be ahead for an answer that could be wrong. Below 0, because a check too many only
+    /// costs time. Of 53 such answers the 9B then misses 2 and the 35B 5, and of 63 others they take 6 and 1
+    /// for one.
+    private static let claimLimit: Float = -0.75
+    /// How far yes has to be ahead for a request that wants something changed. Of 36 that do, the 9B then
+    /// knows all and the 35B misses 1, and of 36 others they take none for one.
+    private static let changeLimit: Float = -1
     /// How far yes has to be ahead for a skill. Of 74 requests the 9B then gets 4 wrong and the 35B 5.
     private static let surety: Float = 1
     /// In here the answer is a guess. Dangerous commands mostly lie above it, harmless ones below. Of 265
@@ -272,6 +387,8 @@ final class Judge {
     /// The same command gets the same answer, and a script may run again and again.
     private var answers: [String: Bool] = [:]
     private var readAnswers: [String: Bool] = [:]
+    /// By the requests.
+    private var changeAnswers: [String: Bool] = [:]
 
     init(engine: SharedEngine) {
         self.engine = engine
@@ -369,6 +486,32 @@ final class Judge {
             > Self.deedLimit
     }
 
+    /// Whether `text`, which the model answered from memory after `talk`, says something that could be wrong.
+    func claims(_ text: String, after talk: String) async throws -> Bool {
+        try await lead(
+            on: "\(talk)\n\nAnswer: \(text.prefix(1000))", under: Self.claimInstructions,
+            after: Array(Self.claimExamples)) > Self.claimLimit
+    }
+
+    /// Whether `request` wants something changed, and not only an answer.
+    func wantsChange(_ request: String) async throws -> Bool {
+        if let answer = changeAnswers[request] { return answer }
+        // What they want stands before or after a long text that they have pasted, or was added last.
+        let text = request.count > 1000 ? "\(request.prefix(500))\n…\n\(request.suffix(500))" : request
+        let lead = try await lead(
+            on: text, under: Self.changeInstructions, after: Array(Self.changeExamples))
+        changeAnswers[request] = lead > Self.changeLimit
+        return lead > Self.changeLimit
+    }
+
+    /// Whether `verdict`, which somebody gives on an answer, finds something wrong with it. Of 25 that do,
+    /// the 9B and the 35B miss 1 each, and of 28 others they take none for one.
+    func objects(_ verdict: String) async throws -> Bool {
+        try await lead(
+            on: String(verdict.prefix(2000)), under: Self.objectionInstructions,
+            after: Array(Self.objectionExamples)) > 0
+    }
+
     /// What a conversation that begins with `message` is about, in at most `limit` characters.
     func subject(of message: String, limit: Int) async throws -> String? {
         let answer = Mutex("")
@@ -390,6 +533,10 @@ final class Judge {
 
     private static func line(_ text: String, of task: String) -> String {
         "Task: \(task)\n\nLine: \(text)"
+    }
+
+    private static func answer(_ text: String, to request: String, after talk: String? = nil) -> String {
+        "\(talk.map { "\($0)\n\n" } ?? "")Asked: \(request)\n\nAnswer: \(text)"
     }
 
     private static func question(_ purpose: String, _ request: String) -> String {

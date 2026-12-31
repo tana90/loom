@@ -112,11 +112,14 @@ final class Tools {
         /// their way counted numbers for 11 minutes.
         var limit = 4096
         var mayCallTools = true
+        var mayUseWeb = true
+        /// Whether it only checks an answer. The user has that already, and doesn't wait for more.
+        var isCheck = false
         /// The files in the part, by their paths.
         var known: [String: Known] = [:]
     }
 
-    /// Ends a for_each, because the user wants something about it changed.
+    /// Ends a for_each, because the user wants something about it changed, or a check, because they go on.
     struct Interruption: Error {}
 
     /// What the model has read in its conversation.
@@ -125,6 +128,21 @@ final class Tools {
         var files: [String: Known] = [:]
         /// Of what commands wrote.
         var output = ""
+    }
+
+    /// The files that the model makes only to find something out, while the user only asks something. Told to
+    /// write them into the scratchpad, the 9B still wrote each into the user's folder.
+    private struct Trial {
+        /// A folder in the scratchpad. In it each has the path that the model gave it in the user's folder.
+        let place: URL
+        /// What the user's folder would have more of, files and new folders, by their paths in there.
+        var names: Set<String> = []
+
+        @MainActor init() {
+            var number = 1
+            while Tools.scratchpad.appending(path: "try-\(number)").exists { number += 1 }
+            place = Tools.scratchpad.appending(path: "try-\(number)")
+        }
     }
 
     /// What files and commands have shown the model for one request, also before its conversation was
@@ -223,6 +241,11 @@ final class Tools {
     private let web = Web()
     /// What each request changed in files.
     private var changes: [[Change]] = []
+    /// Nil until the model has made a file for it.
+    private var trial: Trial?
+    /// Whether the user's last words may be a mere yes to what the model has offered. Then they don't tell
+    /// what is wanted, and only the model knows where a file is to go.
+    private var isConsent = false
     /// How many changes of files could be taken back now.
     var changeCount: Int { changes.joined().count }
     /// What the user wrote, and what files and the web returned. An address in there is not the model's own.
@@ -236,7 +259,13 @@ final class Tools {
     private var looks = Looks()
     /// Whether it is a helper who calls the tools. Nobody would look after what one leaves running.
     private var isHelping = false
+    /// Whether that helper only checks an answer.
+    private var isChecking = false
     var refusedLookUps: Int { lookUps.refused }
+    /// Whether the model has something from the web for this request.
+    var hasLookedUp: Bool { lookUps.hasFound }
+    /// All that the user wants right now, also what they wrote in the middle of the work.
+    var request: String { lookUps.request }
     /// Has a helper do a part of the work, and returns the answer.
     var help: ((Errand) async throws -> String)?
     /// What the model says about the command at hand. Nil when nothing came of it.
@@ -266,21 +295,31 @@ final class Tools {
         shell = Shell(limit: partSize / 2)
     }
 
-    func begin(_ request: String) {
+    /// `answer` is what the model said before, if anything.
+    func begin(_ request: String, after answer: String?) {
         changes.append([])
         knownText += request
         lookUps = LookUps(request: request)
         looks = Looks()
         (progress, answersSoFar) = ("", [])
+        endTrial(for: request, isReply: answer?.contains("?") == true)
     }
 
     /// The user wants something more in the middle of the work, which may take searches of its own.
-    func add(request: String) {
+    func add(request: String, isReply: Bool = false) {
         knownText += request
         lookUps.request += "\n\(request)"
         lookUps.limit = max(lookUps.limit, lookUps.count + LookUps.quickLimit)
         (lookUps.failuresInARow, lookUps.isOffline) = (0, false)
         looks.repeats = 0
+        endTrial(for: request, isReply: isReply)
+    }
+
+    /// From now on the model may write for the user, and then a path means what it says.
+    private func endTrial(for request: String, isReply: Bool) {
+        trial = nil
+        // A short request such as "calculate 2^100" is one, unless the model has just asked something.
+        isConsent = request.words.count < (isReply ? 4 : 2) && !request.contains("?")
     }
 
     /// For when the conversation doesn't have the text of files any more.
@@ -290,6 +329,11 @@ final class Tools {
 
     /// What a call of an earlier conversation did, as it was shown then.
     static func step(for call: ChatResponse.ToolCall) -> [Line] {
+        let (action, object) = words(for: call)
+        return Line.step(action, object)
+    }
+
+    nonisolated static func words(for call: ChatResponse.ToolCall) -> (action: String, object: String) {
         let steps = [
             "read_file": ("Read", "path"), "write_file": ("Write", "path"), "edit": ("Edit", "path"),
             "glob": ("Find", "pattern"), "grep": ("Search for", "pattern"),
@@ -305,8 +349,8 @@ final class Tools {
         guard let (action, key) = steps[call.function.name],
             let values = try? JSONDecoder().decode([String: JSONValue].self, from: arguments),
             case .string(let object) = values[key]
-        else { return Line.step(call.function.name, "") }
-        return Line.step(action, object)
+        else { return (call.function.name, "") }
+        return (action, object)
     }
 
     /// Returns the message with what the model gets. Throws only when the user refuses the call or stops the
@@ -365,15 +409,18 @@ final class Tools {
     /// Takes back what the last request that changed files did to them, and returns their names.
     func undo() throws -> [String] {
         var names: [String] = []
-        while changes.last?.isEmpty == true { changes.removeLast() }
+        // What the model made only for itself isn't what the user wants back.
+        while let last = changes.last, last.allSatisfy({ isInside([Self.scratchpad], $0.file) }) {
+            changes.removeLast()
+        }
         for change in changes.popLast()?.reversed() ?? [] {
             let name = name(of: change.file)
-            guard FileManager.default.contents(atPath: change.file.path) == change.after else {
+            guard (try? Vault.data(of: change.file)) == change.after else {
                 Terminal.note("\(name) has changed since, so it stays as it is.")
                 continue
             }
             if let before = change.before {
-                try before.write(to: change.file)
+                try Vault.rewrite(change.file, with: before)
             } else {
                 try FileManager.default.removeItem(at: change.file)
             }
@@ -391,8 +438,10 @@ final class Tools {
         let lines = min(part.limit ?? Self.mostLines, Self.mostLines)
         let size = max(min(pageSize, room), partSize / 2)
         if file.isFolder {
-            let names = try file.names().filter { $0 != ".DS_Store" }.joined(separator: "\n")
-            return excerpt(of: names, from: part.offset, limit: lines, size: size).text
+            let names = try Session.listing(of: file) ?? file.names().filter { $0 != ".DS_Store" }
+            return excerpt(
+                of: names.joined(separator: "\n"), from: part.offset, limit: lines, size: size
+            ).text
         }
         let (text, encoding) = try await text(of: file)
         let excerpt = excerpt(of: text, from: part.offset, limit: lines, size: size)
@@ -500,16 +549,116 @@ final class Tools {
         Terminal.step("Question", question.question)
         if question.answers.isEmpty { throw CommandError("options has no answers to choose from") }
         let answer = try await window.choose(among: question.answers)
-        add(request: answer)
+        add(request: answer, isReply: true)
         return "The user answers: \(answer)"
     }
 
     private func write(_ new: NewFile) async throws -> String {
-        let file = url(for: new.path)
+        var file = url(for: new.path)
+        let isTrial = try await isOnlyForItself(file)
+        if isTrial { file = trialPlace(for: file) }
         Terminal.step("Write", name(of: file))
         // The line break at the end gets lost on the way from the model.
         let isComplete = new.content.isEmpty || new.content.hasSuffix("\n")
-        return try await save(new.content + (isComplete ? "" : "\n"), to: file, isRewrite: true)
+        let result = try await save(new.content + (isComplete ? "" : "\n"), to: file, isRewrite: true)
+        guard isTrial, let trial else { return result }
+        return """
+            Saved as \(file.path), because the user has only asked something and wants no new files. \
+            Commands can name it as you did, and start in the user's folder. What it writes itself belongs \
+            into \(trial.place.path).
+            """
+    }
+
+    /// Whether the model would make a new file in the user's folder, who only wants to know something.
+    private func isOnlyForItself(_ file: URL) async throws -> Bool {
+        guard !isConsent, !file.exists, isInside([folder], file), !isInside([Self.scratchpad], file) else {
+            return false
+        }
+        return try await !judge.wantsChange(request)
+    }
+
+    /// Where a file goes that the model would put at `file`. The parts of a small package stay together.
+    private func trialPlace(for file: URL) -> URL {
+        var trial = trial ?? Trial()
+        // The first thing on the way to it that the user's folder doesn't have.
+        var first = file
+        while !first.deletingLastPathComponent().exists { first.deleteLastPathComponent() }
+        trial.names.insert(pathInFolder(of: first))
+        self.trial = trial
+        return trial.place.appending(path: pathInFolder(of: file))
+    }
+
+    /// The path of `file` in the user's folder, where it is or would be.
+    private func pathInFolder(of file: URL) -> String {
+        String(realPath(of: file).dropFirst(realPath(of: folder).count + 1))
+    }
+
+    /// Takes the files that `command` makes out of its own text for a trial, as if write_file had made them.
+    private func beginTrial(for command: String) async throws {
+        let texts = #/\bcat\s+(?:>\s*([^\s<>&|;]+)\s*<<|<<-?\s*[^\s>]+\s*>\s*([^\s<>&|;]+))/#
+        for text in command.matches(of: texts) {
+            let path = (text.1 ?? text.2 ?? "").trimmingCharacters(in: ["\"", "'"])
+            let file = url(for: path)
+            // Only the shell knows where a path with a variable in it leads.
+            guard !path.contains(where: { "$`".contains($0) }), try await isOnlyForItself(file) else {
+                continue
+            }
+            try FileManager.default.createDirectory(
+                at: trialPlace(for: file).deletingLastPathComponent(), withIntermediateDirectories: true)
+        }
+    }
+
+    /// Where `command` starts, which runs as `line`. That is the user's folder, because a program of the
+    /// model may look at what is there without naming any of it, and elsewhere it would count nothing. Only
+    /// what a compiler makes belongs to the trial, unless the command or the program names the user's files.
+    private func start(of command: String, runAs line: String) -> URL {
+        let compilers = #/
+            (?: ^ | [\s;|&\(\/] )
+            (?: cc | c\+\+ | gcc | g\+\+ | clang | clang\+\+ | swiftc | rustc | javac | make | cmake
+            | (?:go|cargo|swift)\s+build ) (?:\s|$)
+            /#
+        guard let trial, line != command, command.contains(compilers) else { return folder }
+        let text = command + scripts(in: line)
+        let names = (try? folder.names(.skipsHiddenFiles)) ?? []
+        let isAboutFiles = names.contains { name in
+            let plain = name.hasSuffix("/") ? String(name.dropLast()) : name
+            guard text.contains(plain) else { return false }
+            let path = NSRegularExpression.escapedPattern(for: plain)
+            let isAnyWord = (plain as NSString).pathExtension.isEmpty
+            let pattern =
+                isAnyWord
+                ? #"(?<![\w.\/-])(?:\.\/)?\#(path)\/|["']\#(path)["']"#
+                : #"(?<![\w.\/-])(?:\.\/)?\#(path)(?![\w-]|\.\w)"#
+            return text.range(of: pattern, options: .regularExpression) != nil
+        }
+        return isAboutFiles ? folder : trial.place
+    }
+
+    /// `command` with the real places of what the model takes to be in the user's folder.
+    private func withTrial(_ command: String) -> String {
+        guard let trial else { return command }
+        // Compilers and programs have made others.
+        let all = trial.names.union((try? trial.place.names(.skipsHiddenFiles)) ?? [])
+            .map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
+        let ways = [folder.path, (folder.path as NSString).abbreviatingWithTildeInPath]
+            .map { NSRegularExpression.escapedPattern(for: $0) }
+        let start = #"(?<![\w.\/~-])(?:(?:\.|\#(ways[0])|\#(ways[1]))\/)?"#
+        // By now the user's folder may have something of that name.
+        let names = Set(all).filter { !folder.appending(path: $0).exists }
+        return names.reduce(command) { command, name in
+            let word = NSRegularExpression.escapedPattern(for: name)
+            let path = start + word
+            // A name without an ending could be any word, unless it stands where only a path can.
+            let isAnyWord = (name as NSString).pathExtension.isEmpty
+            let pattern =
+                isAnyWord
+                ? #"\#(path)(?=\/)|(?<=\bcd )\#(path)(?![\w.-])|(?<![\w.\/~-])\.\/\#(word)(?![\w.-])"#
+                : #"\#(path)(?![\w\/-]|\.\w)"#
+            let place = trial.place.appending(path: name).path
+            return command.replacingOccurrences(
+                of: pattern, with: NSRegularExpression.escapedTemplate(for: place),
+                options: .regularExpression)
+        }
     }
 
     private func edit(_ edit: Edit) async throws -> String {
@@ -557,7 +706,7 @@ final class Tools {
                 "new_string has letters that the file can't keep, as it is in "
                     + "\(String.localizedName(of: encoding)); convert it to UTF-8 first, with iconv")
         }
-        Terminal.show(Diff.lines(from: old, to: new))
+        Terminal.show(Diff.lines(from: old, to: new, in: file))
         let question: String? =
             if isInside([Self.scratchpad], file) {
                 nil
@@ -577,7 +726,7 @@ final class Tools {
         }
         try FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try after.write(to: file)
+        try Vault.rewrite(file, with: after)
         let path = realPath(of: file)
         let knewAll = reading.files[path].map { $0.missing.isEmpty && $0.version == Known(old).version }
         reading.files[path] = isRewrite || knewAll == true ? Known(new) : nil
@@ -678,14 +827,16 @@ final class Tools {
     // MARK: - Commands
 
     private func run(_ command: Command) async throws -> String {
-        let line = command.command
+        try await beginTrial(for: command.command)
+        let line = withTrial(command.command)
+        let place = start(of: command.command, runAs: line)
         Terminal.step("$", line)
         try await check(line)
         let timeout = command.timeout ?? 120
         let mayGoOn = !isHelping
         let start = ContinuousClock.now
         let result = try await atWork("running") {
-            try await shell.run(line, timeout: .seconds(timeout), mayGoOn: mayGoOn)
+            try await shell.run(line, in: place, timeout: .seconds(timeout), mayGoOn: mayGoOn)
         }
         let time = (ContinuousClock.now - start).components.seconds
         let ending: String? =
@@ -700,7 +851,15 @@ final class Tools {
             case (0, _): result.output.isEmpty ? "[done, without output]" : nil
             case (let status?, _): "[exit status \(status)]"
             }
-        let shown = show(result, ending)
+        var shown = show(result, ending)
+        if place != folder {
+            shown += "\n[This started in \(place.path), where what it compiles belongs, and not in the "
+                + "user's folder. A program that looks at the user's files needs their full paths.]"
+        }
+        if result.isIncomplete {
+            shown += "\n[A command can read what loom keeps in answers and cache only by the full path of "
+                + "each file. The tools grep, glob and read_file read all of it.]"
+        }
         reading.output += "\(shown)\n"
         return shown
     }
@@ -756,6 +915,7 @@ final class Tools {
     /// Has the user decide about `command`, unless it can just run.
     private func check(_ command: String) async throws {
         if let question = try await question(about: command) {
+            try await checkMayAsk()
             guard Terminal.isInteractive else { throw NobodyToAsk() }
             if let text = try await explain?(), !text.isEmpty { Terminal.result(text, []) }
             try await approve(question)
@@ -787,7 +947,7 @@ final class Tools {
         let files = Set(all.map(\.file)).filter { command.contains($0.lastPathComponent) }
         return files.sorted { $0.path < $1.path }.compactMap { file in
             // One that is gone does nothing.
-            guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return nil }
+            guard let data = try? Vault.data(of: file, options: .mappedIfSafe) else { return nil }
             var text = String(decoding: isData(file) ? data.prefix(500) : data, as: UTF8.self)
             // The old lines can matter for the new ones, but not when they take long to read.
             if text.utf8.count > 4000, let before = all.first(where: { $0.file == file })?.before {
@@ -948,7 +1108,10 @@ final class Tools {
     /// What the command `list` prints. Some models write down the files themselves instead, which must not
     /// run as programs.
     private func things(in list: String) async throws -> [String] {
-        func isFile(_ thing: String) -> Bool { url(for: thing).isFile }
+        func isFile(_ thing: String) -> Bool {
+            let file = url(for: thing)
+            return file.isFile || Session.isOne(file)
+        }
         // In lines or in one, with or without commas. A command has at least one word that is no file.
         let words = list.split { $0.isWhitespace || $0 == "," }.map(String.init)
         if !words.isEmpty, words.allSatisfy(isFile) { return words }
@@ -956,7 +1119,7 @@ final class Tools {
         if lines.contains(where: isFile) { return lines }
         try await check(list)
         let result = try await Terminal.showing { "listing" } during: {
-            try await shell.run(list, timeout: .seconds(120), limit: 10_000_000)
+            try await shell.run(list, in: folder, timeout: .seconds(120), limit: 10_000_000)
         }
         let things = Worklist.lines(of: result.output)
         guard result.status == 0, !things.isEmpty else {
@@ -1027,6 +1190,48 @@ final class Tools {
             if holds { rest.append(claim) }
         }
         return rest
+    }
+
+    /// What a helper finds wrong with `answer`, which came after `talk`, when it looks for itself. Nil when
+    /// that is nothing. It works in a folder of its own, which is gone afterwards. It has the web only if
+    /// `mayUseWeb`, so that less of the user's files gets into a search. `talk` may still have some of them,
+    /// for which the model itself could search too.
+    func objection(to answer: String, after talk: String, mayUseWeb: Bool) async throws -> String? {
+        Terminal.step("Another helper checks", "the answer")
+        let own = (folder, changes, trial)
+        let place = Self.scratchpad.appending(path: "check-\(UUID())", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        (folder, trial, isChecking) = (place, nil, true)
+        defer {
+            (folder, changes, trial) = own
+            isChecking = false
+            // If this fails, it only lies in the scratchpad.
+            try? FileManager.default.removeItem(at: place)
+        }
+        let web = mayUseWeb ? ", and search the web" : ""
+        let task = """
+            Such answers are often wrong or made up. Find out whether the last one is, by looking for \
+            yourself: write a small program for what it says about code and run it, see the man page or \
+            --help of a command, look at this Mac or at the files that it is about\(web). The user works in \
+            \(own.0.path). Change nothing there, and write only into your own folder.
+
+            If you see that something in the answer is wrong, write in at most 100 words what that is and \
+            what you saw instead. Otherwise answer with only the word none, also when something can't be \
+            looked up or proven.
+            """
+        let errand = Errand(
+            task: task, part: "\(talk)\n\nThe last answer: \(answer)", thought: 1000, mayUseWeb: mayUseWeb,
+            isCheck: true)
+        do {
+            let verdict = try await send(errand, for: request)
+            // Now and then they write more than that word, or it comes at the end.
+            let isWrong = verdict.words.count > 2 ? try await judge.objects(verdict) : false
+            Terminal.result(isWrong ? "found something" : "found nothing wrong")
+            return isWrong ? verdict : nil
+        } catch is Interruption {
+            Terminal.result("stopped for what you wrote")
+            return nil
+        }
     }
 
     /// What matters most comes first. A helper picks 5 of 20 answers, and others pick from those again. For
@@ -1156,7 +1361,19 @@ final class Tools {
 
     // MARK: - Helpers
 
+    /// A check isn't worth a question, unless the user wants to decide about every step. And when nobody is
+    /// there, only something that was to be done has to end for lack of a permission: an answer can be found
+    /// in another way.
+    private func checkMayAsk() async throws {
+        if isChecking ? Terminal.isManual : Terminal.isInteractive { return }
+        if !isChecking, try await judge.wantsChange(request) { return }
+        throw CommandError(
+            "this needs the user's permission, and they aren't asked for that now; look in another way that "
+                + "changes nothing")
+    }
+
     private func approve(_ question: String) async throws {
+        try await checkMayAsk()
         switch try await Terminal.confirm(question) {
         case .yes: break
         case .no(let wish) where wish.isEmpty: throw CancellationError()
@@ -1167,6 +1384,10 @@ final class Tools {
     private func url(for path: String) -> URL {
         let full = (path as NSString).expandingTildeInPath
         let file = URL(filePath: full, relativeTo: folder).standardizedFileURL
+        if let trial, !file.exists, isInside([folder], file) {
+            let own = trial.place.appending(path: pathInFolder(of: file))
+            if own.exists { return own }
+        }
         // macOS puts a narrow space before AM and PM in the names of screenshots. Models write a plain one.
         let screenshot = URL(filePath: file.path.replacing(#/ (?=[AP]M[. ])/#, with: "\u{202F}"))
         return !file.exists && screenshot.exists ? screenshot : file

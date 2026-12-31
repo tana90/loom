@@ -2,9 +2,17 @@ import Foundation
 import MLX
 import MLXLMCommon
 
-/// Conversations that a model has read, kept in ~/loom/cache for after loom was closed.
-/// Loading a long one takes a moment, and reading it again would take minutes.
+/// Conversations that a model has read, kept in ~/loom/cache for after loom was closed. Loading a long one
+/// takes a moment, and reading it again would take minutes. They are encrypted, because the text of a
+/// conversation can be told from them. Each layer goes to disk and comes back on its own, so that hardly any
+/// more memory is needed for that.
 struct SavedPrompts {
+    /// Comes first in a file, so that the layers can stay where they are until they are needed.
+    private struct Head: Codable {
+        let version: String
+        let outline: CachedPrompt.Outline
+    }
+
     private static let root = Loom.folder.appending(path: "cache/conversations")
     /// Fewer tokens are read again in two or three seconds, and some layers need as much room for them as for
     /// many. The instructions of `loom agent` have more, about 3500.
@@ -25,17 +33,16 @@ struct SavedPrompts {
         folder = Self.root.appending(path: model.lastPathComponent)
         version = try Self.program + Self.stamps(of: model)
         try Self.shrink(to: limit)
+        if limit == 0 { return }
+        // Without the key they would all seem to be damaged, and new ones could never be read.
+        _ = try Vault.lasting.get()
         guard folder.exists else { return }
-        // Also those with something after the ending, which loom had no time to finish.
-        for name in try FileManager.default.contentsOfDirectory(atPath: folder.path)
-        where name.contains(".safetensors") {
+        for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) {
             let file = folder.appending(path: name)
-            // The library puts a 1 before the names of what it was given. The layers aren't loaded yet.
-            let metadata = try? loadArraysAndMetadata(url: file).1
-            if metadata?["1.version"] == version, let text = metadata?["1.outline"],
-                let outline = try? JSONDecoder().decode(CachedPrompt.Outline.self, from: Data(text.utf8))
-            {
-                outlines[name] = outline
+            var pieces = try? Vault.Reader(file, as: .prompts)
+            let head = try? pieces?.next().map { try JSONDecoder().decode(Head.self, from: $0) }
+            if let head, head.version == version {
+                outlines[name] = head.outline
             } else {
                 // Of another version, or damaged.
                 try Self.delete(file)
@@ -55,8 +62,7 @@ struct SavedPrompts {
         let empty = try new()
         let file = folder.appending(path: name)
         do {
-            let parts = try withError { try loadPromptCacheSnapshot(url: file).cache }
-            let prompt = try CachedPrompt(outline, parts: parts, like: empty)
+            let prompt = try CachedPrompt(outline, parts: Self.parts(in: file, like: empty), like: empty)
             prompt.file = file
             // Others are deleted before it. If that fails, it is only deleted sooner.
             try? FileManager.default.setAttributes([.modificationDate: Date.now], ofItemAtPath: file.path)
@@ -98,11 +104,17 @@ struct SavedPrompts {
         guard !new.isEmpty else { return }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for (prompt, parts) in new.reversed() {
-            let name = "\(UUID().uuidString).safetensors"
+            let name = "\(UUID().uuidString).loom"
             let file = folder.appending(path: name)
-            let outline = String(decoding: try JSONEncoder().encode(prompt.outline), as: UTF8.self)
-            try savePromptCache(
-                url: file, cache: parts, metadata: ["version": version, "outline": outline])
+            do {
+                let writer = try Vault.Writer(file, as: .prompts)
+                try writer.write(JSONEncoder().encode(Head(version: version, outline: prompt.outline)))
+                for part in parts { try autoreleasepool { try writer.write(Self.data(of: part)) } }
+            } catch {
+                // Such as on a full disk, where what is there of it would only take room.
+                try Self.delete(file)
+                throw error
+            }
             (outlines[name], prompt.file) = (prompt.outline, file)
             // Of the copies that were written.
             Memory.clearCache()
@@ -114,15 +126,52 @@ struct SavedPrompts {
         try Self.delete(file)
     }
 
+    // MARK: - Layers
+
+    /// What the library calls the kind of a layer, among the values that it needs to make one again.
+    private static let kind = "kind"
+
+    private static func data(of part: any KVCache) throws -> Data {
+        let arrays = Dictionary(uniqueKeysWithValues: part.state.enumerated().map { ("\($0)", $1) })
+        var values = Dictionary(uniqueKeysWithValues: part.metaState.enumerated().map { ("\($0)", $1) })
+        values[kind] = type(of: part).serializedClassName
+        return try saveToData(arrays: arrays, metadata: values)
+    }
+
+    /// All that was saved of a conversation. `new` is an empty one for the same model.
+    private static func parts(in file: URL, like new: CachedPrompt) throws -> [any KVCache] {
+        let kinds = Dictionary(
+            (new.parts + [ArraysCache(nil)]).map { (type(of: $0).serializedClassName, type(of: $0)) }
+        ) { first, _ in first }
+        guard var pieces = try Vault.Reader(file, as: .prompts), try pieces.next() != nil else {
+            throw Vault.Problem.damaged
+        }
+        var parts: [any KVCache] = []
+        func next() throws -> (any KVCache)? {
+            guard let piece = try pieces.next() else { return nil }
+            let (arrays, values) = try loadArraysAndMetadata(data: piece)
+            // Only now they are read, and the piece can go.
+            try withError { eval(arrays.values) }
+            guard let kind = kinds[values[kind]] else { throw Vault.Problem.damaged }
+            return try kind.restore(
+                state: (0..<arrays.count).compactMap { arrays["\($0)"] },
+                metaState: (0..<values.count - 1).compactMap { values["\($0)"] })
+        }
+        while let part = try autoreleasepool(invoking: next) { parts.append(part) }
+        return parts
+    }
+
     // MARK: - Files
 
     /// Deletes the conversations used longest ago, of any model, until the others take no more than `room`.
+    /// Those that older looms haven't encrypted go in any case, as this one couldn't use them.
     private static func shrink(to room: Int) throws {
         guard root.exists else { return }
         var files: [(file: URL, size: Int, date: Date)] = []
-        for path in try FileManager.default.subpathsOfDirectory(atPath: root.path)
-        where path.contains(".safetensors") {
+        for path in try FileManager.default.subpathsOfDirectory(atPath: root.path) {
             let file = root.appending(path: path)
+            if path.contains(".safetensors") { try delete(file) }
+            guard path.hasSuffix(".loom") else { continue }
             // One that is gone meanwhile takes no room.
             guard
                 let values = try? file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),

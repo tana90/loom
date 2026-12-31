@@ -1,3 +1,5 @@
+import Foundation
+
 /// The text that the user is writing, and where in it the cursor is.
 struct Draft {
     private var text: [Character] = []
@@ -14,6 +16,17 @@ struct Draft {
     var word: String {
         let start = text[..<cursor].lastIndex(where: \.isWhitespace).map { $0 + 1 } ?? 0
         return String(text[start..<cursor])
+    }
+
+    /// What `whole` has after the text, if it begins with that and the cursor is at the end. Capitals and
+    /// accents don't matter.
+    func rest(of whole: String) -> String? {
+        let whole = Array(whole)
+        guard cursor == text.count, text.count < whole.count else { return nil }
+        let isSame = zip(text, whole).allSatisfy {
+            "\($0)".compare("\($1)", options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+        }
+        return isSame ? String(whole[text.count...]) : nil
     }
 
     mutating func insert(_ new: String) {
@@ -49,7 +62,7 @@ struct Draft {
 
     /// Moves the cursor up or down in rows of `width` columns. Returns false when there is no such row.
     mutating func move(rows: Int, in width: Int) -> Bool {
-        let places = places(in: width)
+        let places = Self.places(of: text, in: width)
         let from = places[cursor]
         let match = places.lastIndex { $0.row == from.row + rows && $0.column <= from.column }
         guard let match else { return false }
@@ -57,18 +70,23 @@ struct Draft {
         return true
     }
 
-    /// The rows of `width` columns that the text takes, and where the cursor is in them.
-    func rows(in width: Int) -> (rows: [[Cell]], cursor: (row: Int, column: Int)) {
-        let places = places(in: width)
-        var rows = [[Cell]](repeating: [], count: places[text.count].row + 1)
-        for (index, cell) in text.cells.enumerated() where !text[index].isNewline {
+    /// The rows of `width` columns that the text takes, and where the cursor is in them. `rest` stands in
+    /// gray after it.
+    func rows(
+        in width: Int, completedBy rest: String = ""
+    ) -> (rows: [[Cell]], cursor: (row: Int, column: Int)) {
+        let all = text + Array(rest)
+        let places = Self.places(of: all, in: width)
+        var rows = [[Cell]](repeating: [], count: places[all.count].row + 1)
+        let cells = text.cells + rest.map { Cell($0, .dim) }
+        for (index, cell) in cells.enumerated() where !all[index].isNewline {
             rows[places[index].row].append(cell)
         }
         return (rows, places[cursor])
     }
 
     /// Where each character goes, and after them the end of the text.
-    private func places(in width: Int) -> [(row: Int, column: Int)] {
+    private static func places(of text: [Character], in width: Int) -> [(row: Int, column: Int)] {
         var places: [(row: Int, column: Int)] = []
         var (row, column) = (0, 0)
         for character in text {

@@ -14,20 +14,48 @@ struct Style: OptionSet {
     /// The background of what the user wrote.
     static let band = Style(rawValue: 1 << 7)
     static let selected = Style(rawValue: 1 << 8)
+    static let link = Style(rawValue: 1 << 9)
+    /// The backgrounds of what a change brings and takes.
+    static let added = Style(rawValue: 1 << 10)
+    static let removed = Style(rawValue: 1 << 11)
+    // The parts of code.
+    static let keyword = Style(rawValue: 1 << 12)
+    static let string = Style(rawValue: 1 << 13)
+    static let number = Style(rawValue: 1 << 14)
+    static let comment = Style(rawValue: 1 << 15)
+    static let type = Style(rawValue: 1 << 16)
+    /// The name of a function that is called, of a command or of a value.
+    static let call = Style(rawValue: 1 << 17)
+    /// Attributes, macros and the variables of a shell.
+    static let mark = Style(rawValue: 1 << 18)
+
+    // Colors that can be read on a light background and on a dark one.
+    private static let colors: [(Style, String)] = [
+        (.bold, "1"), (.dim, "2"), (.red, "38;5;196"), (.green, "38;5;28"), (.yellow, "38;5;136"),
+        (.code, "38;5;134"), (.accent, "38;5;166"), (.keyword, "38;5;168"), (.string, "38;5;64"),
+        (.number, "38;5;136"), (.comment, "38;5;244"), (.type, "38;5;30"), (.call, "38;5;68"),
+        (.mark, "38;5;134"), (.link, "4;38;5;33"), (.selected, "7"),
+    ]
+    // They come first, so that the colors after them replace their own.
+    private static let darkBands: [(Style, String)] = [
+        (.band, "38;5;255;48;5;236"), (.added, "38;5;255;48;2;16;42;26"),
+        (.removed, "38;5;255;48;2;58;22;26"),
+    ]
+    private static let lightBands: [(Style, String)] = [
+        (.band, "48;5;255"), (.added, "48;2;224;245;228"), (.removed, "48;2;253;230;230"),
+    ]
 
     /// Whether the terminal has a light background, as far as it has told.
     @MainActor static var isOnLight = false
 
     /// Switches the terminal to this style, whatever it had before.
     @MainActor var escape: String {
-        // Colors that can be read on a light background and on a dark one.
-        // The band comes first, so that the colors after it replace its own.
-        let codes: [(Style, String)] = [
-            (.band, Self.isOnLight ? "48;5;255" : "38;5;255;48;5;236"), (.bold, "1"), (.dim, "2"),
-            (.red, "38;5;196"), (.green, "38;5;28"), (.yellow, "38;5;136"), (.code, "38;5;32"),
-            (.accent, "38;5;166"), (.selected, "7"),
-        ]
-        return "\u{1B}[0" + codes.filter { contains($0.0) }.map { ";\($0.1)" }.joined() + "m"
+        var text = "\u{1B}[0"
+        for (style, code) in (Self.isOnLight ? Self.lightBands : Self.darkBands) + Self.colors
+        where contains(style) {
+            text += ";\(code)"
+        }
+        return text + "m"
     }
 }
 
@@ -80,6 +108,24 @@ extension [Cell] {
         return style.isEmpty ? text : text + Style().escape
     }
 
+    /// With the addresses of web pages in it marked as links.
+    var linked: [Cell] {
+        let text = string
+        // Characters can melt together in a text, and then the places wouldn't fit.
+        guard text.contains("://"), text.count == count else { return self }
+        var cells = self
+        // The mark at the end of a sentence isn't part of it, and a bracket only when it was opened there.
+        for match in text.matches(
+            of: #/https?://(?:[^\s()<>"'`]|\([^\s()<>"'`]*\))*(?:[^\s()<>"'`.,;:!?*\]]|\([^\s()<>"'`]*\))/#)
+        {
+            let start = text.distance(from: text.startIndex, to: match.range.lowerBound)
+            for place in start..<start + match.output.count {
+                cells[place].style = cells[place].style.intersection(.band).union(.link)
+            }
+        }
+        return cells
+    }
+
     /// As much of it as `width` columns hold.
     func cut(to width: Int) -> [Cell] {
         var left = width
@@ -96,7 +142,8 @@ extension [Cell] {
 }
 
 extension [Character] {
-    /// What the user writes. In each line, what stands between backticks is colored along with them.
+    /// What the user writes, with its links. In each line, what stands between backticks is colored along
+    /// with them.
     var cells: [Cell] {
         var cells = map { Cell($0) }
         var start: Int?
@@ -110,7 +157,7 @@ extension [Character] {
                 start = index
             }
         }
-        return cells
+        return cells.linked
     }
 }
 
@@ -118,6 +165,8 @@ struct Row {
     var cells: [Cell]
     /// What stood where the row was broken off from the one before it.
     var joint = "\n"
+    /// Whether a message of the user begins here.
+    var isHeading = false
 }
 
 /// A line of the conversation. It is shown in as many rows as it needs.
@@ -131,6 +180,10 @@ struct Line {
     var text: [Cell] = []
     /// By how much the other rows are indented.
     var indent = 0
+    /// A background that goes from edge to edge.
+    var band: Style = []
+    /// Whether a message of the user begins with it, which stays in view while what came of it goes by.
+    var isHeading = false
     /// What a click on the line shows below it, or hides again.
     var details: [Line] = []
     var isOpen = false
@@ -165,20 +218,24 @@ struct Line {
             if cell.isSpace, row.cells[start...].contains(where: { !$0.isSpace }) { word = row.cells.count }
         }
         rows.append(row)
-        guard source == .user, !lead.isEmpty else { return rows }
+        rows[0].isHeading = isHeading
+        guard !band.isEmpty else { return rows }
         return rows.map { row in
-            let band = row.cells.padded(to: width).map { Cell($0.character, $0.style.union(.band)) }
-            return Row(cells: band, joint: row.joint)
+            var row = row
+            row.cells = row.cells.padded(to: width).map { Cell($0.character, $0.style.union(band)) }
+            return row
         }
     }
 }
 
 extension Line {
-    /// What the user asked for.
-    static func request(_ text: String) -> [Line] {
+    /// What the user asked for, or only their answer to a question about it.
+    static func request(_ text: String, isAnswer: Bool = false) -> [Line] {
         parts(of: text).enumerated().map { index, part in
             let cells = Array(part.replacing("\t", with: "    ")).cells
-            return Line(source: .user, lead: [Cell](index == 0 ? " › " : "   "), text: cells, indent: 3)
+            return Line(
+                source: .user, lead: [Cell](index == 0 ? " › " : "   ", .accent), text: cells, indent: 3,
+                band: .band, isHeading: index == 0 && !isAnswer)
         }
     }
 
@@ -198,13 +255,15 @@ extension Line {
     }
 
     /// Something that the agent does.
-    static func step(_ action: String, _ object: String) -> [Line] {
-        parts(of: object).enumerated().map { index, part in
-            index == 0
+    @MainActor static func step(_ action: String, _ object: String) -> [Line] {
+        var shell = Syntax("sh")
+        return parts(of: object).enumerated().map { index, part in
+            let text = (action == "$" ? shell.cells(of: part) : [Cell](part)).linked
+            return index == 0
                 ? Line(
                     source: .tools, lead: [Cell]("● ", .green),
-                    text: [Cell](action, .bold) + [Cell](" \(part)"), indent: 4)
-                : Line(source: .tools, lead: [Cell]("  "), text: [Cell](part), indent: 4)
+                    text: [Cell](action, .bold) + [Cell](" ") + text, indent: 4)
+                : Line(source: .tools, lead: [Cell]("  "), text: text, indent: 4)
         }
     }
 
@@ -212,35 +271,53 @@ extension Line {
     static func result(_ text: String, _ style: Style = .dim) -> [Line] {
         parts(of: text).enumerated().map { index, part in
             let lead = [Cell](index == 0 ? "  ⎿  " : "     ", .dim)
-            return Line(source: .tools, lead: lead, text: [Cell](part, style), indent: 5)
+            return Line(source: .tools, lead: lead, text: [Cell](part, style).linked, indent: 5)
         }
     }
 
     /// What loom itself has to say.
     static func note(_ text: String, _ style: Style = .dim) -> [Line] {
-        parts(of: text).map { Line(source: .loom, lead: [Cell]("  "), text: [Cell]($0, style), indent: 2) }
+        parts(of: text).map {
+            Line(source: .loom, lead: [Cell]("  "), text: [Cell]($0, style).linked, indent: 2)
+        }
     }
 
     /// A line of what the model says, without the marks of Markdown.
-    static func reply(_ text: String, isFirst: Bool, isCode: Bool) -> Line {
-        let lead = [Cell](isFirst ? "● " : "  ", .accent)
-        let start = text.prefix { $0 == " " }.count
-        if isCode { return Line(source: .model, lead: lead, text: [Cell](text, .code), indent: start + 2) }
+    static func reply(_ text: String, isFirst: Bool) -> Line {
+        let lead = lead(isFirst)
         if let mark = text.prefixMatch(of: #/#{1,6} +/#) {
-            let heading = [Cell](text[mark.range.upperBound...], .bold)
+            let heading = [Cell](text[mark.range.upperBound...], [.bold, .accent])
             return Line(source: .model, lead: lead, text: heading, indent: 2)
         }
-        var cells: [Cell] = []
-        var place = text.startIndex
-        for match in text.matches(of: #/\*\*(?<bold>.+?)\*\*|`(?<code>[^`]+)`/#) {
+        let bullet = text.prefixMatch(of: #/ *(?:[-*•]|\d+[.)]) +/#)?.output ?? text.prefix(0)
+        var cells = [Cell](bullet, .accent)
+        var place = bullet.endIndex
+        let marks = #/
+            \*\*(?<bold>.+?)\*\* | `(?<code>[^`]+)` | \[(?<name>[^\[\]]+)\]\((?<address>https?:[^\s\(\)]+)\)
+            /#
+        for match in text[place...].matches(of: marks) {
             cells += [Cell](text[place..<match.range.lowerBound])
-            cells += match.bold.map { [Cell]($0, .bold) } ?? [Cell](match.code ?? "", .code)
+            if let bold = match.bold {
+                cells += [Cell](bold, .bold)
+            } else if let code = match.code {
+                cells += [Cell](code, .code)
+            } else if let name = match.name, let address = match.address {
+                cells += [Cell](name == address ? address : "\(name) (\(address))")
+            }
             place = match.range.upperBound
         }
         cells += [Cell](text[place...])
-        let bullet = text.prefixMatch(of: #/ *(?:[-*•]|\d+[.)]) +/#)?.output.count
-        return Line(source: .model, lead: lead, text: cells, indent: 2 + (bullet ?? start))
+        let start = bullet.isEmpty ? text.prefix { $0 == " " }.count : bullet.count
+        return Line(source: .model, lead: lead, text: cells.linked, indent: 2 + start)
     }
+
+    /// A line of code in what the model says.
+    static func code(_ cells: [Cell], isFirst: Bool) -> Line {
+        let start = cells.prefix(while: \.isSpace).count
+        return Line(source: .model, lead: lead(isFirst), text: cells.linked, indent: start + 2)
+    }
+
+    private static func lead(_ isFirst: Bool) -> [Cell] { [Cell](isFirst ? "● " : "  ", .accent) }
 
     private static func parts(of text: String) -> [Substring] {
         text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)

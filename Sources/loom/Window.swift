@@ -31,7 +31,8 @@ final class Window {
         /// The line that isn't finished yet.
         var line = ""
         var isFirst = true
-        var isCode = false
+        /// Colors the block of code that the line is in, if it is in one.
+        var code: Syntax?
         /// Whether that line is the last one in the window.
         var isShown = false
     }
@@ -46,7 +47,7 @@ final class Window {
         }
     }
 
-    private static let tips = "/ commands · @ files · shift-tab auto/manual · esc stops"
+    private static let tips = "/ commands · @ files · shift-tab manual/auto · esc stops"
     private static let farewell = "ctrl-c again leaves"
     private static let listHeight = 8
     /// From here on the context stands out, because soon the conversation gets shortened.
@@ -70,7 +71,7 @@ final class Window {
     var folder: URL
 
     var model: String
-    var effort = Effort.low
+    var effort = Effort.high
     /// What the conversation is called, here and in the bar or the tab of the terminal.
     var title = "" {
         didSet {
@@ -80,7 +81,7 @@ final class Window {
         }
     }
     /// Whether the user wants to be asked before everything that changes something.
-    private(set) var isManual = false
+    private(set) var isManual = true
     private let commands: [Command]
     /// How full the context is, up to 1.
     private let fullness: () -> Double
@@ -100,6 +101,15 @@ final class Window {
     private var thinking: (start: ContinuousClock.Instant, last: ContinuousClock.Instant)?
 
     private var draft = Draft()
+    /// What the user may want to write next, until they send something. The box offers to complete it.
+    var suggestions: [String] = [] {
+        didSet {
+            suggested = 0
+            update()
+        }
+    }
+    /// The one of `completions` that the box shows.
+    private var suggested = 0
     private var choices: [Choice] = []
     private var chosen = 0
     /// The answers to the open question, if it has some to choose from.
@@ -271,7 +281,7 @@ final class Window {
         update()
         guard let text else { throw CancellationError() }
         let answer = index.map { answers[$0] } ?? text
-        add(Line.request(answer))
+        add(Line.request(answer, isAnswer: true))
         return answer
     }
 
@@ -292,16 +302,26 @@ final class Window {
         let parts = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
         for (index, part) in parts.enumerated() {
             if index > 0 {
+                if let fence = reply.line.fence {
+                    reply.code = reply.code == nil ? Syntax(fence) : nil
+                } else if let cells = reply.code?.cells(of: reply.line), reply.isShown {
+                    removeLast()
+                    add([Line.code(cells, isFirst: reply.isFirst)])
+                }
                 if reply.isShown { reply.isFirst = false }
-                if reply.line.isFence { reply.isCode.toggle() }
                 (reply.line, reply.isShown) = ("", false)
             }
             reply.line += part
             if reply.isShown { removeLast() }
             // Neither the marks around code nor the blank lines before a reply are of use.
-            reply.isShown = !reply.line.isFence && !(reply.isFirst && reply.line.allSatisfy(\.isWhitespace))
+            reply.isShown =
+                reply.line.fence == nil && !(reply.isFirst && reply.line.allSatisfy(\.isWhitespace))
             if reply.isShown {
-                add([Line.reply(reply.line, isFirst: reply.isFirst, isCode: reply.isCode)])
+                let cells = reply.code?.cells(ofUnfinished: reply.line)
+                add([
+                    cells.map { Line.code($0, isFirst: reply.isFirst) }
+                        ?? Line.reply(reply.line, isFirst: reply.isFirst)
+                ])
             }
         }
         self.reply = reply
@@ -377,6 +397,9 @@ final class Window {
         let hint = hint
         if key != .release, key != .redraw { self.hint = nil }
         switch key {
+        case .press(_, 0) where heading != nil:
+            (selection, pressed) = (nil, nil)
+            if let heading { scroll(to: heading) }
         case .press(let column, let row):
             selection = nil
             pressed = row < viewHeight ? place(column: column, row: row) : nil
@@ -397,7 +420,10 @@ final class Window {
             Self.send(Self.askingBackground)
         case .up where !choices.isEmpty: chosen = max(chosen - 1, 0)
         case .down where !choices.isEmpty: chosen = min(chosen + 1, choices.count - 1)
+        case .down where completions.count > 1 && recalled == nil:
+            suggested = (suggested + 1) % completions.count
         case .tab where !choices.isEmpty && asker == nil: pick(isLast: false)
+        case .tab where completion != nil, .right where completion != nil: draft.insert(completion ?? "")
         case .backTab: isManual.toggle()
         case .now where asker == nil: if waiting.isEmpty { swapStash() } else { onAside?(true) }
         case .enter where !choices.isEmpty: pick(isLast: true)
@@ -406,6 +432,7 @@ final class Window {
         case .down: if !draft.move(rows: 1, in: boxWidth) { recall(1) }
         case .enter: send()
         case .escape where top != nil: top = nil
+        case .escape where completion != nil: suggestions = []
         case .escape: if !interrupt() { selection = nil }
         case .interrupt:
             if interrupt() { break }
@@ -464,8 +491,7 @@ final class Window {
             return
         }
         do {
-            let file = try Shell.newPlace(type: png == nil ? "tiff" : "png")
-            try picture.write(to: file)
+            let file = try Shell.keep(picture, type: png == nil ? "tiff" : "png")
             draft.insert(mention(of: [file.path]))
         } catch {
             hint = "the picture can't be kept: \(describe(error))"
@@ -488,7 +514,7 @@ final class Window {
         if let command = commands.first(where: { $0.aliases.contains(word) }) { text = command.name }
         history.append(text)
         (draft, recalled, top, selection) = (stash ?? Draft(), nil, nil, nil)
-        stash = nil
+        (stash, suggestions) = (nil, [])
         if let reader {
             self.reader = nil
             reader.resume(returning: text)
@@ -501,6 +527,9 @@ final class Window {
     /// What the model can get in the middle of its work. A command waits for the end, and so does what the
     /// user wrote after it.
     private var waiting: ArraySlice<String> { queue.prefix { !isCommand($0) } }
+
+    /// Whether the user has already written what comes next.
+    var hasNext: Bool { !queue.isEmpty }
 
     func takeAsides() -> [String] {
         let texts = Array(waiting)
@@ -520,7 +549,24 @@ final class Window {
     /// For a click on one of the lines that wait above the box.
     private func click(onWaiting index: Int) {
         if waiting.indices.contains(index) { onAside?(true) }
-        if index == queue.count, stash != nil { swapStash() }
+        let place = index - queue.count - (stash == nil ? 0 : 1)
+        if completions.count > 1, completions.indices.contains(place) {
+            draft = Draft(completions[place].text)
+        } else if index == queue.count, stash != nil {
+            swapStash()
+        }
+    }
+
+    /// The suggestions that begin with what is in the box, and what each has after that.
+    private var completions: [(text: String, rest: String)] {
+        guard asker == nil, choices.isEmpty else { return [] }
+        return suggestions.compactMap { text in draft.rest(of: text).map { (text, $0) } }
+    }
+
+    /// What Tab puts into the box.
+    private var completion: String? {
+        let all = completions
+        return all.indices.contains(suggested) ? all[suggested].rest : all.first?.rest
     }
 
     private func isCommand(_ text: String) -> Bool {
@@ -563,7 +609,7 @@ final class Window {
 
     private func findChoices() {
         let word = draft.word
-        chosen = 0
+        (chosen, suggested) = (0, 0)
         choices = []
         guard asker == nil else {
             // A letter alone marks the answer that it stands for. More than that is an answer of its own.
@@ -664,6 +710,24 @@ final class Window {
 
     private func scroll(to row: Int) { top = row < lastTop ? row : nil }
 
+    /// Where the message begins that led to what is at the top of the view. Nil when it is there itself, and
+    /// when there is little room.
+    private var heading: Int? {
+        guard viewHeight > 4, rows.indices.contains(firstRow), !rows[firstRow].isHeading else { return nil }
+        return rows[..<firstRow].lastIndex(where: \.isHeading)
+    }
+
+    /// The first row of the message that begins at `index`, with a sign if it goes on.
+    private func headingRow(_ index: Int) -> [Cell] {
+        let (cells, width) = (rows[index].cells, size.columns - 1)
+        guard rows.indices.contains(index + 1), !rows[index + 1].isHeading,
+            rows[index + 1].cells.first?.style.contains(.band) == true,
+            let end = cells.lastIndex(where: { !$0.isSpace })
+        else { return cells }
+        return (Array(cells[...end]).cut(to: width - 2) + [Cell](" …")).padded(to: width)
+            .map { Cell($0.character, $0.style.union(.band)) }
+    }
+
     /// Shows or hides the thought that this row belongs to, if it is part of one.
     private func toggleThought(at row: Int) {
         var first = 0
@@ -755,6 +819,7 @@ final class Window {
         let clear = "\u{1B}[K"
         var screen = view.map { marked($0).escaped + clear }
         screen += [String](repeating: clear, count: viewHeight - screen.count)
+        if let heading { screen[0] = headingRow(heading).escaped + clear }
         // The bar at the edge tells which part of the conversation is in view.
         if rows.count > viewHeight {
             let height = max(viewHeight * viewHeight / rows.count, 1)
@@ -788,6 +853,13 @@ final class Window {
             waitingRow(text, index < waiting.count ? "ctrl-s or a click sends it now" : "")
         }
         if let stash { rows.append(waitingRow(stash.string, "ctrl-s or a click brings it back")) }
+        // A single one stands only in the box.
+        let completions = completions
+        if completions.count > 1 {
+            rows += completions.enumerated().map { index, completion in
+                [Cell](index == suggested ? "  › " : "    ", .accent) + [Cell](completion.text, .dim)
+            }
+        }
 
         let first = min(max(chosen - Self.listHeight + 1, 0), max(choices.count - Self.listHeight, 0))
         let nameWidth = (choices.map(\.text.count).max() ?? 0) + 2
@@ -806,7 +878,7 @@ final class Window {
         let title = title.isEmpty || title.count + 4 > room ? [] : [Cell](" \(title) ") + [Cell]("─", .dim)
         let line = String(repeating: "─", count: max(room - title.width, 0))
         rows.append([Cell]("╭─", .dim) + label + [Cell](line, .dim) + title + [Cell]("╮", .dim))
-        let (text, place) = draft.rows(in: boxWidth)
+        let (text, place) = draft.rows(in: boxWidth, completedBy: completion ?? "")
         let height = max(size.rows / 3, 1)
         let above = max(place.row - height + 1, 0)
         let cursor = (row: rows.count + place.row - above, column: 4 + place.column)
@@ -825,8 +897,8 @@ final class Window {
             let fullness = fullness()
             // A narrow window shows only the first ones.
             var footer = [Cell](" \(folderName)", .accent)
-            footer += isManual ? part("manual", .accent) : part("auto")
-            footer += part("effort \(effort.rawValue)", effort == .low ? .dim : .accent)
+            footer += isManual ? part("manual") : part("auto", .accent)
+            footer += part("effort \(effort.rawValue)", effort == .high ? .dim : .accent)
             let contextStyle: Style = fullness < Self.nearlyFull ? .dim : .yellow
             footer += part("context \(Int(fullness * 100))% full", contextStyle)
             footer += part(model)
@@ -846,6 +918,8 @@ final class Window {
                 : "↑ ↓ or its letter, then enter · or write another answer"
             return [Cell](" \(keys) ", .yellow)
         }
+        let count = completions.count
+        if count > 0 { return [Cell](" tab takes it\(count > 1 ? " · ↓ the next one" : "") ", .dim) }
         guard let start else { return [] }
         let time = ContinuousClock.now - start
         let work = "working \(time.formatted(Self.units))"
@@ -856,6 +930,9 @@ final class Window {
 }
 
 extension String {
-    /// Whether a block of code begins or ends here in Markdown.
-    fileprivate var isFence: Bool { drop { $0 == " " }.hasPrefix("```") }
+    /// The language of the block of code that begins here in Markdown, empty if it isn't named or if the
+    /// block ends here. Nil if neither is so.
+    fileprivate var fence: String? {
+        wholeMatch(of: #/ *```+ *([^\s`]*).*/#).map { String($0.1) }
+    }
 }
