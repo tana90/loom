@@ -240,6 +240,7 @@ actor Engine {
     }
 
     private func load() async throws -> LoadedModel {
+        await MiniCPM5.register()
         let canSee = try Models.canSee(options.model)
         // The library finds nothing in a folder that is a link.
         let folder = options.model.resolvingSymlinksInPath()

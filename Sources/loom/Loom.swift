@@ -41,7 +41,7 @@ enum Loom {
         """
 
     /// Raised by hand for each release.
-    static let version = "1.3.4"
+    static let version = "1.3.5"
 
     /// A file in there that is the user's to change. A missing one gets `text`, to be found there.
     static func text(of name: String, orNew text: String) throws -> String {

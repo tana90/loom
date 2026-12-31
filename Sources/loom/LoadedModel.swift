@@ -53,7 +53,9 @@ final class LoadedModel {
             .union([tokenizer.eosTokenId, tokenizer.unknownTokenId].compactMap { $0 })
             .union(context.configuration.extraEOSTokens.compactMap { tokenizer.convertTokenToId($0) })
         dividerTokens = tokenizer.encode(text: Self.divider, addSpecialTokens: false)
-        let callMark = (context.configuration.toolCallFormat ?? .json).createParser().startTag
+        // In MiniCPM5 the name of the tool belongs to the mark, but only what comes before it is a token.
+        let callMark = (context.configuration.toolCallFormat ?? .json).createParser().startTag?
+            .split(separator: " ").first.map(String.init)
         callToken = callMark.flatMap { mark in
             tokenizer.convertTokenToId(mark).flatMap { tokenizer.convertIdToToken($0) == mark ? $0 : nil }
         }

@@ -57,13 +57,12 @@ final class Conversation {
     private nonisolated static let asideStart = "The user writes in the middle of your work: "
     /// Has the model write as the user, and not offer its own help.
     private static let guessRequest = """
-        [The user has read this and will now write to you again. Guess what: write up to three messages that \
-        they may send you next, the likeliest first, each on a line of its own and in at most 8 words. Write \
-        them in the user's language and as the user, so as an order or a question to you, never as an offer \
-        or a question of yours. Take only what follows from this conversation and what you can do here, and \
-        nothing that is done already. No numbers, no quotes, nothing before or after them. If nothing is \
-        likely, such as after small talk, write only the word none. Don't go on with the work and don't call \
-        tools.]
+        [The user has read this and will now write to you again. Guess what: write the one message that they \
+        will most likely send you next, on a single line and in at most 8 words. Write it in the user's \
+        language and as the user, so as an order or a question to you, never as an offer or a question of \
+        yours. Take only what follows from this conversation and what you can do here, and nothing that is \
+        done already. No quotes, nothing before or after it. If nothing is likely, such as after small talk, \
+        write only the word none. Don't go on with the work and don't call tools.]
         """
     /// What a summary consists of, taken over from opencode. In free text the model left out what it had to
     /// go on from.
@@ -538,9 +537,9 @@ final class Conversation {
         }.content
     }
 
-    /// What the user may write next, the likeliest first, as the model sees it. Empty when nothing is likely.
+    /// What the user may write next, as the model sees it. Nil when nothing is likely.
     /// It leaves the conversation as it is, and shows nothing while it is at work.
-    func guesses() async throws -> [String] {
+    func guess() async throws -> String? {
         // As a message of the user, it would have the model read again all it did for the request.
         let question = Message(role: "tool", content: Self.guessRequest)
         var prompt = request(for: messages + [question], isThinking: isThinking)
@@ -552,24 +551,19 @@ final class Conversation {
         var text = ""
         _ = try await generate(prompt) { if case .text(let new) = $0 { text += new } }
         try Task.checkCancellation()
-        return Self.guesses(in: text)
+        return Self.guess(in: text)
     }
 
-    /// At most three, without the marks of a list and the quotes that models put around them all the same. A
+    /// The first one, without the marks of a list and the quotes that models put around it all the same. A
     /// longer line is no message, but the model going on with its work.
-    private static func guesses(in text: String) -> [String] {
+    private static func guess(in text: String) -> String? {
         let shape = #/
             \s* (?: (?: [\-*•›] | \d+[.\)] ) \s+ )?
             (?: ["„“«*]+ (?<quoted>.+?) ["”“»*]+ | (?<plain>.+?) ) \s*
             /#
-        var seen: Set<String> = []
-        let guesses = Worklist.answers(in: text)
+        return Worklist.answers(in: text)
             .compactMap { $0.wholeMatch(of: shape).flatMap { $0.quoted ?? $0.plain }.map(String.init) }
-            .filter { guess in
-                guess.count <= 80 && !guess.hasSuffix(":") && !guess.hasPrefix("<")
-                    && seen.insert(guess.lowercased()).inserted
-            }
-        return Array(guesses.prefix(3))
+            .first { $0.count <= 80 && !$0.hasSuffix(":") && !$0.hasPrefix("<") }
     }
 
     /// Asks the model something, and leaves the conversation as it is.

@@ -97,19 +97,15 @@ final class Window {
     private var pressed: Place?
 
     private var reply: Reply?
-    /// While the model thinks, which the last line then shows: when it began, and when it last wrote.
-    private var thinking: (start: ContinuousClock.Instant, last: ContinuousClock.Instant)?
+    /// While the model thinks, which the last line then shows: when it began, when it last wrote, and whether
+    /// nothing has come for a while.
+    private var thinking: (start: ContinuousClock.Instant, last: ContinuousClock.Instant, isPaused: Bool)?
 
     private var draft = Draft()
     /// What the user may want to write next, until they send something. The box offers to complete it.
-    var suggestions: [String] = [] {
-        didSet {
-            suggested = 0
-            update()
-        }
+    var suggestion: String? {
+        didSet { update() }
     }
-    /// The one of `completions` that the box shows.
-    private var suggested = 0
     private var choices: [Choice] = []
     private var chosen = 0
     /// The answers to the open question, if it has some to choose from.
@@ -238,8 +234,7 @@ final class Window {
         start = .now
         clock = Task {
             while !Task.isCancelled {
-                // Nothing else tells that the model went from thinking to writing a call.
-                if let thinking, ContinuousClock.now - thinking.last > .seconds(1) { endThought() }
+                pauseThought()
                 update()
                 // Only cancellation cuts the sleep short, and the loop checks for it.
                 try? await Task.sleep(for: .milliseconds(100))
@@ -286,6 +281,7 @@ final class Window {
     }
 
     func add(_ new: [Line]) {
+        endThought()
         for line in new {
             // A thought stands right above what it led to.
             if let last = lines.last, last.source != line.source, last.source != .thought {
@@ -334,8 +330,10 @@ final class Window {
             text = text.drop(while: \.isWhitespace)
             if text.isEmpty { return }
             add([Line.thought("thinking")])
+        } else if thinking?.isPaused == true {
+            renameThought("thinking")
         }
-        thinking = (thinking?.start ?? .now, .now)
+        thinking = (thinking?.start ?? .now, .now, false)
         let (index, width) = (lines.count - 1, size.columns - 1)
         let isOpen = lines[index].isOpen
         let parts = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
@@ -352,14 +350,34 @@ final class Window {
         update()
     }
 
+    /// Shows the thought as over when nothing has come for a second, because nothing else tells that the
+    /// model went on to write a call. If it was only slow, the thought goes on in the same line.
+    private func pauseThought() {
+        guard let thinking, !thinking.isPaused, ContinuousClock.now - thinking.last > .seconds(1)
+        else { return }
+        self.thinking?.isPaused = true
+        renameThought(Self.title(ofThoughtFor: thinking.last - thinking.start))
+    }
+
+    /// Gives the thought in the last line another title.
+    private func renameThought(_ title: String) {
+        let thought = lines[lines.count - 1]
+        removeLast()
+        append(Line.thought(title, thought.details, isOpen: thought.isOpen))
+    }
+
+    private static func title(ofThoughtFor time: Duration) -> String {
+        "thought for \(max(time, .seconds(1)).formatted(units))"
+    }
+
     private func endThought() {
         guard let thinking, let thought = lines.last else { return }
         self.thinking = nil
         removeLast()
         var details = thought.details
         while let last = details.last, last.text.allSatisfy(\.isSpace) { details.removeLast() }
-        let time = max(thinking.last - thinking.start, .seconds(1))
-        append(Line.thought("thought for \(time.formatted(Self.units))", details, isOpen: thought.isOpen))
+        let title = Self.title(ofThoughtFor: thinking.last - thinking.start)
+        append(Line.thought(title, details, isOpen: thought.isOpen))
     }
 
     func endReply() {
@@ -410,7 +428,7 @@ final class Window {
             if row >= viewHeight - 1 { scroll(by: 1) }
             selection = (pressed, place(column: column, row: row))
         case .release:
-            if selection != nil { copySelection() } else if let pressed { toggleThought(at: pressed.row) }
+            if selection != nil { copySelection() } else if let pressed { toggle(at: pressed.row) }
         case .scroll(let count): scroll(by: count)
         case .pageUp: scroll(by: 1 - viewHeight)
         case .pageDown: scroll(by: viewHeight - 1)
@@ -420,8 +438,6 @@ final class Window {
             Self.send(Self.askingBackground)
         case .up where !choices.isEmpty: chosen = max(chosen - 1, 0)
         case .down where !choices.isEmpty: chosen = min(chosen + 1, choices.count - 1)
-        case .down where completions.count > 1 && recalled == nil:
-            suggested = (suggested + 1) % completions.count
         case .tab where !choices.isEmpty && asker == nil: pick(isLast: false)
         case .tab where completion != nil, .right where completion != nil: draft.insert(completion ?? "")
         case .backTab: isManual.toggle()
@@ -432,7 +448,7 @@ final class Window {
         case .down: if !draft.move(rows: 1, in: boxWidth) { recall(1) }
         case .enter: send()
         case .escape where top != nil: top = nil
-        case .escape where completion != nil: suggestions = []
+        case .escape where completion != nil: suggestion = nil
         case .escape: if !interrupt() { selection = nil }
         case .interrupt:
             if interrupt() { break }
@@ -514,7 +530,7 @@ final class Window {
         if let command = commands.first(where: { $0.aliases.contains(word) }) { text = command.name }
         history.append(text)
         (draft, recalled, top, selection) = (stash ?? Draft(), nil, nil, nil)
-        (stash, suggestions) = (nil, [])
+        (stash, suggestion) = (nil, nil)
         if let reader {
             self.reader = nil
             reader.resume(returning: text)
@@ -549,24 +565,13 @@ final class Window {
     /// For a click on one of the lines that wait above the box.
     private func click(onWaiting index: Int) {
         if waiting.indices.contains(index) { onAside?(true) }
-        let place = index - queue.count - (stash == nil ? 0 : 1)
-        if completions.count > 1, completions.indices.contains(place) {
-            draft = Draft(completions[place].text)
-        } else if index == queue.count, stash != nil {
-            swapStash()
-        }
+        if index == queue.count, stash != nil { swapStash() }
     }
 
-    /// The suggestions that begin with what is in the box, and what each has after that.
-    private var completions: [(text: String, rest: String)] {
-        guard asker == nil, choices.isEmpty else { return [] }
-        return suggestions.compactMap { text in draft.rest(of: text).map { (text, $0) } }
-    }
-
-    /// What Tab puts into the box.
+    /// What the suggestion has after the text in the box, if it begins with that. The right arrow takes it.
     private var completion: String? {
-        let all = completions
-        return all.indices.contains(suggested) ? all[suggested].rest : all.first?.rest
+        guard asker == nil, choices.isEmpty else { return nil }
+        return suggestion.flatMap { draft.rest(of: $0) }
     }
 
     private func isCommand(_ text: String) -> Bool {
@@ -609,7 +614,7 @@ final class Window {
 
     private func findChoices() {
         let word = draft.word
-        (chosen, suggested) = (0, 0)
+        chosen = 0
         choices = []
         guard asker == nil else {
             // A letter alone marks the answer that it stands for. More than that is an answer of its own.
@@ -728,18 +733,18 @@ final class Window {
             .map { Cell($0.character, $0.style.union(.band)) }
     }
 
-    /// Shows or hides the thought that this row belongs to, if it is part of one.
-    private func toggleThought(at row: Int) {
+    /// Shows all of the thought or the output that this row belongs to, or hides it again.
+    private func toggle(at row: Int) {
+        let width = size.columns - 1
         var first = 0
         for (index, line) in lines.enumerated() {
-            let old = first..<first + line.rows(in: size.columns - 1).count
+            let old = first..<first + line.rows(in: width).count
             first = old.upperBound
             guard old.contains(row) else { continue }
-            guard !line.details.isEmpty else { return }
+            guard let new = line.toggled(in: width) else { return }
             let view = firstRow
-            let new = Line.thought(line.text.string, line.details, isOpen: !line.isOpen)
             lines[index] = new
-            rows.replaceSubrange(old, with: new.rows(in: size.columns - 1))
+            rows.replaceSubrange(old, with: new.rows(in: width))
             // What is still being written stays in view at its end, anything else where it was clicked.
             let isWritten = thinking != nil && index == lines.count - 1
             if !(isWritten && top == nil) { scroll(to: min(view, old.lowerBound)) }
@@ -820,8 +825,8 @@ final class Window {
         var screen = view.map { marked($0).escaped + clear }
         screen += [String](repeating: clear, count: viewHeight - screen.count)
         if let heading { screen[0] = headingRow(heading).escaped + clear }
-        // The bar at the edge tells which part of the conversation is in view.
-        if rows.count > viewHeight {
+        // The bar at the edge tells which part of the conversation is in view, once that isn't the end.
+        if top != nil, rows.count > viewHeight {
             let height = max(viewHeight * viewHeight / rows.count, 1)
             let start = firstRow * (viewHeight - height) / (rows.count - viewHeight)
             for row in start..<start + height {
@@ -853,13 +858,6 @@ final class Window {
             waitingRow(text, index < waiting.count ? "ctrl-s or a click sends it now" : "")
         }
         if let stash { rows.append(waitingRow(stash.string, "ctrl-s or a click brings it back")) }
-        // A single one stands only in the box.
-        let completions = completions
-        if completions.count > 1 {
-            rows += completions.enumerated().map { index, completion in
-                [Cell](index == suggested ? "  › " : "    ", .accent) + [Cell](completion.text, .dim)
-            }
-        }
 
         let first = min(max(chosen - Self.listHeight + 1, 0), max(choices.count - Self.listHeight, 0))
         let nameWidth = (choices.map(\.text.count).max() ?? 0) + 2
@@ -918,8 +916,6 @@ final class Window {
                 : "↑ ↓ or its letter, then enter · or write another answer"
             return [Cell](" \(keys) ", .yellow)
         }
-        let count = completions.count
-        if count > 0 { return [Cell](" tab takes it\(count > 1 ? " · ↓ the next one" : "") ", .dim) }
         guard let start else { return [] }
         let time = ContinuousClock.now - start
         let work = "working \(time.formatted(Self.units))"

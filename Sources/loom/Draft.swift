@@ -79,21 +79,39 @@ struct Draft {
         let places = Self.places(of: all, in: width)
         var rows = [[Cell]](repeating: [], count: places[all.count].row + 1)
         let cells = text.cells + rest.map { Cell($0, .dim) }
-        for (index, cell) in cells.enumerated() where !all[index].isNewline {
+        for (index, cell) in cells.enumerated() where !all[index].isNewline && places[index].column < width {
             rows[places[index].row].append(cell)
         }
         return (rows, places[cursor])
     }
 
-    /// Where each character goes, and after them the end of the text.
+    /// Where each character goes, and after them the end of the text. A word goes to the next row as a whole,
+    /// unless it is longer than a row. The space before it then stands right behind the row, unseen.
     private static func places(of text: [Character], in width: Int) -> [(row: Int, column: Int)] {
         var places: [(row: Int, column: Int)] = []
         var (row, column) = (0, 0)
-        for character in text {
+        /// Where the last word begins, or the rest of it that has a row of its own.
+        var word = 0
+        for (index, character) in text.enumerated() {
             let size = Cell(character).width
-            if !character.isNewline, column + size > width { (row, column) = (row + 1, 0) }
+            let isOver = column + size > width
+            if character.isNewline || isOver && character.isWhitespace {
+                places.append((row, column))
+                (row, column, word) = (row + 1, 0, index + 1)
+                continue
+            }
+            if isOver {
+                let start = word < index ? places[word].column : column
+                if start > 0, column - start + size <= width {
+                    for place in word..<index { places[place] = (row + 1, places[place].column - start) }
+                    (row, column) = (row + 1, column - start)
+                } else {
+                    (row, column, word) = (row + 1, 0, index)
+                }
+            }
             places.append((row, column))
-            (row, column) = character.isNewline ? (row + 1, 0) : (row, column + size)
+            column += size
+            if character.isWhitespace { word = index + 1 }
         }
         return places + [(row, column)]
     }

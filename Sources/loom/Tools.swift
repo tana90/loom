@@ -906,10 +906,9 @@ final class Tools {
         var lines = result.output.components(separatedBy: "\n")
         // Compilers repeat their whole command on one line, which says nothing and takes seconds to read.
         if lines.count > 1 { lines = lines.map { $0.count > 1000 ? "\($0.prefix(1000)) …" : $0 } }
-        let hidden = lines.count - 6
-        let shown = (hidden > 0 ? ["… \(hidden) more lines"] : []) + lines.suffix(6) + [ending ?? ""]
-        Terminal.result(shown.filter { !$0.isEmpty }.joined(separator: "\n"))
-        return (lines + [ending ?? ""]).joined(separator: "\n").trimmingCharacters(in: .newlines)
+        let text = (lines + [ending ?? ""]).joined(separator: "\n").trimmingCharacters(in: .newlines)
+        Terminal.show([.output(text)])
+        return text
     }
 
     /// Has the user decide about `command`, unless it can just run.
@@ -933,7 +932,7 @@ final class Tools {
         // The judge knows that nobody misses what is in /tmp, and it is the same with the scratchpad.
         let path = Self.scratchpad.path
         let text = [path, (path as NSString).abbreviatingWithTildeInPath]
-            .reduce(command + scripts) { $0.replacing($1, with: "/tmp") }
+            .reduce(command + scripts + programs(in: command)) { $0.replacing($1, with: "/tmp") }
         return try await Terminal.showing { "checking the command" } during: {
             if isManual, try await judge.onlyReads(text) { return nil }
             let isDangerous = try await judge.isDangerous(text)
@@ -955,6 +954,41 @@ final class Tools {
                 text = text.lines.filter { !old.contains($0) }.joined(separator: "\n")
             }
             return "\n\n\(file.lastPathComponent):\n\(text)"
+        }.joined()
+    }
+
+    /// The scripts that `command` runs and that the agent hasn't changed. Those that it only reads are left
+    /// out, because with the text of a script the judge could take even cat for dangerous.
+    private func programs(in command: String) -> String {
+        // What these start comes after them.
+        let starters: Set = [
+            "sh", "bash", "zsh", "dash", "ksh", "source", ".", "node", "ruby", "perl", "php", "swift",
+            "osascript", "sudo", "nohup", "time", "env", "exec", "command", "caffeinate", "if", "then",
+            "else", "do", "while", "!", "{",
+        ]
+        let changed = changes.joined().map(\.file)
+        var place = ""
+        var files: [URL] = []
+        let parts = command.filter { !"\"'".contains($0) }.split { ";&|()`\n".contains($0) }
+        for part in parts {
+            let words = part.split { $0.isWhitespace || $0 == "<" }.map(String.init).drop { word in
+                let name = (word as NSString).lastPathComponent
+                return word.hasPrefix("-") || word.contains("=") || starters.contains(name)
+                    || name.wholeMatch(of: #/python[\d.]*/#) != nil
+            }
+            func path(_ word: String) -> String { "/~".contains(word.prefix(1)) ? word : place + word }
+            if words.first == "cd" {
+                place = words.dropFirst().first.map { path($0) + "/" } ?? "~/"
+                continue
+            }
+            guard let file = words.first.map({ url(for: path($0)) }), file.isFile else { continue }
+            if !(changed + files).contains(file) { files.append(file) }
+        }
+        return files.compactMap { file in
+            // Some take long to read, such as configure. A compiled program has no text.
+            guard let data = try? Vault.data(of: file, options: .mappedIfSafe).prefix(4000), !data.contains(0)
+            else { return nil }
+            return "\n\n\(file.lastPathComponent):\n\(String(decoding: data, as: UTF8.self))"
         }.joined()
     }
 

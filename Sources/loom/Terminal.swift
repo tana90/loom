@@ -95,8 +95,7 @@ enum Terminal {
         // More follows, so this was only said on the way.
         write(held, to: .standardError)
         held = ""
-        for line in lines {
-            let cells = line.lead + line.text
+        for cells in lines.flatMap(\.plainRows) {
             write("\(hasColors ? cells.escaped : cells.string)\n", to: .standardError)
         }
     }

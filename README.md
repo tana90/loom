@@ -59,7 +59,7 @@ loom reskill                        # put back the skills that come with it
 loom                                # shows all commands and options
 ```
 
-In the agent, type `/` to see its commands. After an answer it suggests what you could write next, and tab takes
+In the agent, type `/` to see its commands. After an answer it suggests what you could write next, and → takes
 that. It asks before every change. Shift-tab switches to auto, where it asks only before what may be dangerous. The
 [help page](https://mockapp.studio/loom/help/) explains keys, settings, skills and long work.
 

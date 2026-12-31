@@ -187,10 +187,48 @@ struct Line {
     /// What a click on the line shows below it, or hides again.
     var details: [Line] = []
     var isOpen = false
+    /// All that a command wrote, and how many lines of it aren't blank. `details` has only the end of it
+    /// until a click, because the cells of all of it take many times the memory.
+    var output: (text: String, count: Int)?
 
     func rows(in width: Int) -> [Row] {
-        ownRows(in: width) + (isOpen ? details.flatMap { $0.rows(in: width) } : [])
+        guard output != nil else {
+            return ownRows(in: width) + (isOpen ? details.flatMap { $0.rows(in: width) } : [])
+        }
+        if isOpen { return details.flatMap { $0.rows(in: width) } + [Row(cells: Self.sign("− show less"))] }
+        let hidden = hiddenCount(in: width)
+        return details.map { $0.row(cutTo: width) } + (hidden > 0 ? [Row(cells: Self.more(hidden))] : [])
     }
+
+    /// The line after a click on it. Nil when it has nothing more to show.
+    func toggled(in width: Int) -> Line? {
+        if let output {
+            return isOpen || hiddenCount(in: width) > 0 ? Line.output(output.text, isOpen: !isOpen) : nil
+        }
+        return details.isEmpty ? nil : Line.thought(text.string, details, isOpen: !isOpen)
+    }
+
+    /// For a terminal without a window, where nothing can be opened.
+    var plainRows: [[Cell]] {
+        guard let output else { return [lead + text] }
+        let hidden = output.count - details.count
+        return details.map { $0.lead + $0.text } + (hidden > 0 ? [Self.more(hidden)] : [])
+    }
+
+    /// How many lines of the output can't be seen as a whole while it is closed.
+    private func hiddenCount(in width: Int) -> Int {
+        (output?.count ?? 0) - details.count { $0.lead.width + $0.text.width <= width }
+    }
+
+    /// All of it in one row, so that columns stay below each other.
+    private func row(cutTo width: Int) -> Row {
+        let cells = lead + text
+        return Row(cells: cells.width <= width ? cells : cells.cut(to: width - 1) + [Cell("…", .dim)])
+    }
+
+    private static func more(_ count: Int) -> [Cell] { sign("+ \(count) \(count == 1 ? "line" : "lines")") }
+
+    private static func sign(_ text: String) -> [Cell] { [Cell]("     \(text)", .dim) }
 
     private func ownRows(in width: Int) -> [Row] {
         let indentation = [Cell](String(repeating: " ", count: min(indent, width / 2)))
@@ -273,6 +311,14 @@ extension Line {
             let lead = [Cell](index == 0 ? "  ⎿  " : "     ", .dim)
             return Line(source: .tools, lead: lead, text: [Cell](part, style).linked, indent: 5)
         }
+    }
+
+    /// What a command wrote. Closed, it shows the last three lines that aren't blank.
+    static func output(_ text: String, isOpen: Bool = false) -> Line {
+        let lines = parts(of: text).filter { !$0.allSatisfy(\.isWhitespace) }
+        return Line(
+            source: .tools, details: result(isOpen ? text : lines.suffix(3).joined(separator: "\n")),
+            isOpen: isOpen, output: (text, lines.count))
     }
 
     /// What loom itself has to say.

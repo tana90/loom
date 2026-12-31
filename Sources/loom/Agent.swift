@@ -37,13 +37,13 @@ final class Agent {
         Shift-Tab   goes from manual to auto and back. In manual every change waits for you, in auto only
                     what may be dangerous does. Reading never does.
         ↑ ↓         bring back what you wrote earlier
-        Tab         takes what stands in gray in the box, a guess of what you may write next. ↓ shows the next
-                    one, and Esc hides them.
+        →           takes what stands in gray in the box, a guess of what you may write next. Tab does the
+                    same, and Esc hides it.
         Fn-↑ Fn-↓   scroll by a page, besides the trackpad
         Ctrl-J      starts a new line
         Ctrl-V      puts in the picture that is in the clipboard. In some terminals Cmd-V does too.
         What you select with the mouse is copied.
-        A click on ▸ shows what the model thought, and another one hides it.
+        A click on ▸ shows what the model thought, and on + all that a command wrote. Another one hides it.
         What you asked stays at the top while you read what came of it. A click on it goes there.
 
         Yours to change, in \(Loom.folderName):
@@ -114,8 +114,8 @@ final class Agent {
     private var subject: String? { didSet { Terminal.window?.title = title ?? subject ?? "" } }
     /// The date that the model was last told.
     private var day: String
-    /// Whether the model has just answered, so that it can guess what the user writes next.
-    private var hasAnswered = false
+    /// Whether the model has just done some work, so that it can guess what the user writes next.
+    private var hasWorked = false
 
     init(options: Options, engine: SharedEngine) throws {
         self.options = options
@@ -214,12 +214,12 @@ final class Agent {
     /// Has the model guess what the user may write next, and then read ahead. The guess comes first, because
     /// it goes on from the answer as it is, with the thoughts that the next request leaves out.
     private func prepare(for window: Window) -> Task<Void, Never> {
-        let mayGuess = hasAnswered && !window.hasNext
-        hasAnswered = false
+        let mayGuess = hasWorked && !window.hasNext
+        hasWorked = false
         return Task {
             // If this fails, the user only has to write all of it. What went wrong comes back with that.
-            if mayGuess, let guesses = try? await conversation.guesses(), !Task.isCancelled {
-                window.suggestions = guesses
+            if mayGuess, let guess = try? await conversation.guess(), !Task.isCancelled {
+                window.suggestion = guess
             }
             if !Task.isCancelled { try? conversation.readAhead() }
         }
@@ -467,7 +467,9 @@ final class Agent {
         let speed = Double(spent.tokens) / spent.writing
         Terminal.finish(answer, String(format: "%.1f s, %@, %.1f tokens/s", seconds, steps, speed))
         await findSubject()
-        hasAnswered = true
+        // An answer in one step used no tool and has nothing to check, such as a greeting. Nothing follows
+        // from that, and the 9B then writes what it would ask the user itself.
+        hasWorked = spent.steps > 1
     }
 
     /// Tells the model when another day has begun, because a window can stay open for weeks.
